@@ -1236,6 +1236,30 @@ class MainWindow(QMainWindow):
                     if temporary_path.exists():
                         temporary_path.unlink()
 
+            # Apply a black background and white text to the ENTIRE Excel grid,
+            # not just the four register columns. This also updates workbooks
+            # that were created by an earlier version of E-PIX PRO.
+            from openpyxl.formatting.rule import FormulaRule
+            appearance_book = load_workbook(workbook_path)
+            appearance_sheet = (
+                appearance_book["RENAME REGISTER"]
+                if "RENAME REGISTER" in appearance_book.sheetnames
+                else appearance_book.active
+            )
+            appearance_sheet.sheet_view.showGridLines = False
+            appearance_sheet.sheet_properties.tabColor = "000000"
+            appearance_sheet.conditional_formatting.add(
+                "A1:XFD1048576",
+                FormulaRule(
+                    formula=["TRUE"],
+                    fill=PatternFill(fill_type="solid", fgColor="000000"),
+                    font=Font(name="Arial", size=10, color="FFFFFF"),
+                    stopIfTrue=True,
+                ),
+            )
+            appearance_book.save(workbook_path)
+            appearance_book.close()
+
             if sys.platform.startswith("win"):
                 os.startfile(str(workbook_path))
             else:
