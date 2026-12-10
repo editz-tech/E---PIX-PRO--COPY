@@ -1,1 +1,0 @@
-This temporary bootstrap file will be removed when the source repository snapshot is committed.
