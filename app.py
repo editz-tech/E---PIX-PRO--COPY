@@ -1137,6 +1137,11 @@ class MainWindow(QMainWindow):
             register_dir = Path.home() / "Documents" / "E-PIX PRO"
             register_dir.mkdir(parents=True, exist_ok=True)
             workbook_path = register_dir / "E-PIX PRO RENAME REGISTER.xlsx"
+            # If the main register was locked during a previous launch, continue
+            # using its styled copy rather than repeatedly trying to overwrite it.
+            black_copy_path = register_dir / "E-PIX PRO RENAME REGISTER (BLACK COPY).xlsx"
+            if black_copy_path.exists():
+                workbook_path = black_copy_path
 
             # Migrate the previous template and preserve manually entered details.
             legacy_entries = []
@@ -1257,8 +1262,30 @@ class MainWindow(QMainWindow):
                     stopIfTrue=True,
                 ),
             )
-            appearance_book.save(workbook_path)
-            appearance_book.close()
+            # Save to a temporary file first. Excel locks an open workbook on
+            # Windows, so replacing the original can raise PermissionError.
+            temporary_appearance = workbook_path.with_name(
+                workbook_path.stem + ".appearance.tmp.xlsx"
+            )
+            try:
+                appearance_book.save(temporary_appearance)
+                appearance_book.close()
+                try:
+                    os.replace(str(temporary_appearance), str(workbook_path))
+                except PermissionError:
+                    # Do not disturb the workbook currently open in Excel.
+                    # Open a separate styled copy containing the saved entries.
+                    fallback_path = black_copy_path
+                    if fallback_path.exists():
+                        stamp = time.strftime("%Y%m%d-%H%M%S")
+                        fallback_path = register_dir / (
+                            f"E-PIX PRO RENAME REGISTER (BLACK COPY {stamp}).xlsx"
+                        )
+                    os.replace(str(temporary_appearance), str(fallback_path))
+                    workbook_path = fallback_path
+            finally:
+                if temporary_appearance.exists():
+                    temporary_appearance.unlink()
 
             if sys.platform.startswith("win"):
                 os.startfile(str(workbook_path))
