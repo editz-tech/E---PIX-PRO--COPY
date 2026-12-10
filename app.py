@@ -1129,7 +1129,7 @@ class MainWindow(QMainWindow):
         self.clear_when_stopped = False
 
     def open_rename_register(self):
-        """Create and open a simple, Excel-compatible manual rename register."""
+        """Create and open a black, minimal manual photo rename register."""
         try:
             from openpyxl import Workbook, load_workbook
             from openpyxl.styles import Alignment, Font, PatternFill, Border, Side
@@ -1138,95 +1138,98 @@ class MainWindow(QMainWindow):
             register_dir.mkdir(parents=True, exist_ok=True)
             workbook_path = register_dir / "E-PIX PRO RENAME REGISTER.xlsx"
 
-            # Reuse a current register; migrate the earlier table-based template.
+            # Migrate the previous template and preserve manually entered details.
             legacy_entries = []
             if workbook_path.exists():
                 try:
                     check = load_workbook(workbook_path, read_only=False, data_only=False)
                     old_sheet = check["RENAME REGISTER"] if "RENAME REGISTER" in check.sheetnames else check.active
-                    if old_sheet.tables:
-                        # Retain any details the user may already have typed.
-                        for old_row in range(5, min(old_sheet.max_row, 204) + 1):
-                            values = [old_sheet.cell(old_row, col).value for col in range(2, 5)]
-                            if any(value is not None for value in values):
-                                legacy_entries.append((old_row, values))
+                    headers = ["SL", "BADGE", "PASSPORT NO.", "PHOTO NUMBER"]
+                    first_row = [old_sheet.cell(1, col).value for col in range(1, 5)]
+                    if first_row != headers:
+                        old_headers = [old_sheet.cell(4, col).value for col in range(1, 5)]
+                        if old_headers == headers or old_sheet.tables:
+                            for old_row in range(5, min(old_sheet.max_row, 204) + 1):
+                                values = [old_sheet.cell(old_row, col).value for col in range(2, 5)]
+                                if any(value is not None for value in values):
+                                    legacy_entries.append((old_row - 3, values))
                         check.close()
-                        raise ValueError("Older table-based register needs compatibility migration.")
-                    check.close()
+                        stamp = time.strftime("%Y%m%d-%H%M%S")
+                        backup_path = workbook_path.with_name(
+                            f"{workbook_path.stem}.backup-{stamp}{workbook_path.suffix}"
+                        )
+                        os.replace(str(workbook_path), str(backup_path))
+                    else:
+                        check.close()
                 except Exception:
-                    # Keep the original intact as a backup before recreating it.
-                    stamp = time.strftime("%Y%m%d-%H%M%S")
-                    backup_path = workbook_path.with_name(
-                        f"{workbook_path.stem}.backup-{stamp}{workbook_path.suffix}"
-                    )
-                    os.replace(str(workbook_path), str(backup_path))
+                    if workbook_path.exists():
+                        stamp = time.strftime("%Y%m%d-%H%M%S")
+                        backup_path = workbook_path.with_name(
+                            f"{workbook_path.stem}.backup-{stamp}{workbook_path.suffix}"
+                        )
+                        os.replace(str(workbook_path), str(backup_path))
 
             if not workbook_path.exists():
                 workbook = Workbook()
                 sheet = workbook.active
                 sheet.title = "RENAME REGISTER"
                 sheet.sheet_view.showGridLines = False
+                sheet.sheet_view.zoomScale = 90
+                sheet.sheet_properties.tabColor = "000000"
 
-                # Use only basic worksheet formatting and AutoFilter.
-                # Avoid Excel table metadata for maximum compatibility.
-                sheet["A1"] = "E-PIX PRO | PHOTO RENAME REGISTER"
-                sheet["A1"].font = Font(name="Arial", size=16, bold=True, color="FFFFFF")
-                sheet["A1"].fill = PatternFill(fill_type="solid", fgColor="111111")
-                sheet["A1"].alignment = Alignment(horizontal="left", vertical="center")
-                sheet.row_dimensions[1].height = 34
-
-                sheet["A2"] = "Fill in BADGE, PASSPORT NO. and PHOTO NUMBER manually."
-                sheet["A2"].font = Font(name="Arial", size=10, italic=True, color="666666")
-                sheet["A2"].alignment = Alignment(horizontal="left", vertical="center")
-                sheet.row_dimensions[2].height = 24
-
-                headers = ["SL", "BADGE", "PASSPORT NO.", "PHOTO NUMBER"]
-                header_fill = PatternFill(fill_type="solid", fgColor="262626")
+                black_fill = PatternFill(fill_type="solid", fgColor="000000")
+                white_font = Font(name="Arial", size=10, color="FFFFFF")
                 header_font = Font(name="Arial", size=11, bold=True, color="FFFFFF")
-                bottom_line = Side(style="thin", color="B7A36A")
+                subtle_border = Side(style="thin", color="333333")
+                headers = ["SL", "BADGE", "PASSPORT NO.", "PHOTO NUMBER"]
+
+                # Start immediately with the four headings; no title or subtitle.
                 for col, heading in enumerate(headers, start=1):
-                    cell = sheet.cell(row=4, column=col, value=heading)
-                    cell.fill = header_fill
+                    cell = sheet.cell(row=1, column=col, value=heading)
+                    cell.fill = black_fill
                     cell.font = header_font
                     cell.alignment = Alignment(horizontal="center", vertical="center")
-                    cell.border = Border(bottom=bottom_line)
-                sheet.row_dimensions[4].height = 28
+                    cell.border = Border(bottom=subtle_border)
+                sheet.row_dimensions[1].height = 30
 
-                for row in range(5, 205):
-                    serial = sheet.cell(row=row, column=1, value=row - 4)
-                    serial.font = Font(name="Arial", size=10, color="777777")
-                    serial.alignment = Alignment(horizontal="center", vertical="center")
-                    for col in range(2, 5):
+                for row in range(2, 202):
+                    for col in range(1, 5):
                         cell = sheet.cell(row=row, column=col)
-                        cell.font = Font(name="Arial", size=10, color="222222")
+                        cell.fill = black_fill
+                        cell.font = white_font
                         cell.alignment = Alignment(horizontal="center", vertical="center")
-                        cell.number_format = "@"
-                    sheet.row_dimensions[row].height = 22
+                        cell.border = Border(bottom=Side(style="hair", color="222222"))
+                        if col == 1:
+                            cell.value = row - 1
+                        else:
+                            cell.number_format = "@"
+                    sheet.row_dimensions[row].height = 23
 
-                # Carry over manually entered values from the previous template.
-                for old_row, values in legacy_entries:
-                    for col, value in enumerate(values, start=2):
-                        if value is not None:
-                            sheet.cell(row=old_row, column=col, value=value)
+                for new_row, values in legacy_entries:
+                    if 2 <= new_row <= 201:
+                        for col, value in enumerate(values, start=2):
+                            if value is not None:
+                                sheet.cell(row=new_row, column=col, value=value)
 
                 for column, width in {"A": 10, "B": 22, "C": 30, "D": 25}.items():
                     sheet.column_dimensions[column].width = width
 
-                sheet.freeze_panes = "B5"
-                sheet.auto_filter.ref = "A4:D204"
-                sheet.sheet_view.zoomScale = 90
+                sheet.freeze_panes = "B2"
+                sheet.auto_filter.ref = "A1:D201"
                 sheet.page_setup.orientation = "landscape"
                 sheet.page_setup.fitToWidth = 1
                 sheet.page_setup.fitToHeight = 0
                 sheet.sheet_properties.pageSetUpPr.fitToPage = True
-                sheet.print_title_rows = "1:4"
+                sheet.print_title_rows = "1:1"
+                sheet.print_area = "A1:D201"
 
-                # Save to a temporary file, verify it can be reopened, then
-                # atomically publish it at the expected workbook path.
                 temporary_path = workbook_path.with_name(workbook_path.stem + ".tmp.xlsx")
                 try:
                     workbook.save(temporary_path)
-                    verify = load_workbook(temporary_path, read_only=True, data_only=False)
+                    verify = load_workbook(temporary_path, read_only=False, data_only=False)
+                    verify_sheet = verify["RENAME REGISTER"]
+                    if [verify_sheet.cell(1, col).value for col in range(1, 5)] != headers:
+                        raise RuntimeError("The Excel register headings could not be verified.")
                     verify.close()
                     os.replace(str(temporary_path), str(workbook_path))
                 finally:
