@@ -1134,7 +1134,6 @@ class MainWindow(QMainWindow):
             from openpyxl import Workbook
             from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
             from openpyxl.worksheet.table import Table, TableStyleInfo
-            from openpyxl.utils import get_column_letter
 
             register_dir = Path.home() / "Documents" / "E-PIX PRO"
             register_dir.mkdir(parents=True, exist_ok=True)
@@ -1216,7 +1215,7 @@ class MainWindow(QMainWindow):
             QMessageBox.critical(
                 self,
                 "Could not open RENAME register",
-                f"E-PIX PRO could not create or open the Excel register.\\n\\n{error}",
+                f"E-PIX PRO could not create or open the Excel register.\n\n{error}",
             )
 
     def choose_single(self):
