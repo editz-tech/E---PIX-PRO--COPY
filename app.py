@@ -798,6 +798,13 @@ class MainWindow(QMainWindow):
         actions_grid.addWidget(results_tile, 1, 1)
         actions_layout.addLayout(actions_grid)
 
+        self.rename_button = QPushButton("✎  RENAME")
+        self.rename_button.setMinimumHeight(52)
+        self.rename_button.setCursor(Qt.PointingHandCursor)
+        self.rename_button.setToolTip("Open the Excel rename register for manual entry.")
+        self.rename_button.clicked.connect(self.open_rename_register)
+        actions_layout.addWidget(self.rename_button)
+
         # Keep the selected destination internally. A folder becomes the
         # permanent launch default only when the user enables the checkbox.
         fallback_output = str(Path.home() / "Pictures" / "E-Pix Output")
@@ -1120,6 +1127,97 @@ class MainWindow(QMainWindow):
         self.stop_button.setEnabled(False)
         self.is_paused = False
         self.clear_when_stopped = False
+
+    def open_rename_register(self):
+        """Create once and open the user's persistent Excel rename register."""
+        try:
+            from openpyxl import Workbook
+            from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
+            from openpyxl.worksheet.table import Table, TableStyleInfo
+            from openpyxl.utils import get_column_letter
+
+            register_dir = Path.home() / "Documents" / "E-PIX PRO"
+            register_dir.mkdir(parents=True, exist_ok=True)
+            workbook_path = register_dir / "E-PIX PRO RENAME REGISTER.xlsx"
+
+            # Never replace an existing workbook: previously entered records
+            # must remain safe when the RENAME button is clicked again.
+            if not workbook_path.exists():
+                workbook = Workbook()
+                sheet = workbook.active
+                sheet.title = "RENAME REGISTER"
+                sheet.sheet_view.showGridLines = False
+                sheet.merge_cells("A1:D1")
+                sheet["A1"] = "E-PIX PRO  |  PHOTO RENAME REGISTER"
+                sheet["A1"].font = Font(name="Aptos Display", size=18, bold=True, color="FFFFFF")
+                sheet["A1"].fill = PatternFill("solid", fgColor="111111")
+                sheet["A1"].alignment = Alignment(horizontal="left", vertical="center")
+                sheet.row_dimensions[1].height = 38
+
+                sheet.merge_cells("A2:D2")
+                sheet["A2"] = "Enter badge, passport and photo reference details in the blank columns below."
+                sheet["A2"].font = Font(name="Aptos", size=10, italic=True, color="666666")
+                sheet["A2"].alignment = Alignment(horizontal="left", vertical="center")
+                sheet.row_dimensions[2].height = 25
+
+                headers = ["SL", "BADGE", "PASSPORT NO.", "PHOTO NUMBER"]
+                header_fill = PatternFill("solid", fgColor="262626")
+                header_font = Font(name="Aptos", size=11, bold=True, color="FFFFFF")
+                bottom_line = Side(style="medium", color="B7A36A")
+                for col, heading in enumerate(headers, start=1):
+                    cell = sheet.cell(row=4, column=col, value=heading)
+                    cell.fill = header_fill
+                    cell.font = header_font
+                    cell.alignment = Alignment(horizontal="center", vertical="center")
+                    cell.border = Border(bottom=bottom_line)
+                sheet.row_dimensions[4].height = 30
+
+                for row in range(5, 205):
+                    serial = sheet.cell(row=row, column=1, value=row - 4)
+                    serial.font = Font(name="Aptos", size=10, color="777777")
+                    serial.alignment = Alignment(horizontal="center", vertical="center")
+                    for col in range(2, 5):
+                        cell = sheet.cell(row=row, column=col)
+                        cell.font = Font(name="Aptos", size=10, color="222222")
+                        cell.alignment = Alignment(horizontal="center", vertical="center")
+                        cell.number_format = "@"
+                    sheet.row_dimensions[row].height = 23
+
+                widths = {"A": 10, "B": 22, "C": 30, "D": 25}
+                for column, width in widths.items():
+                    sheet.column_dimensions[column].width = width
+                table = Table(displayName="EpixRenameRegister", ref="A4:D204")
+                table.tableStyleInfo = TableStyleInfo(
+                    name="TableStyleMedium2",
+                    showFirstColumn=False,
+                    showLastColumn=False,
+                    showRowStripes=True,
+                    showColumnStripes=False,
+                )
+                sheet.add_table(table)
+                sheet.freeze_panes = "B5"
+                sheet.auto_filter.ref = "A4:D204"
+                sheet.sheet_properties.pageSetUpPr.fitToPage = True
+                sheet.page_setup.fitToWidth = 1
+                sheet.page_setup.fitToHeight = 0
+                sheet.page_setup.orientation = "landscape"
+                sheet.print_title_rows = "1:4"
+                sheet.sheet_view.zoomScale = 90
+                workbook.active = 0
+                workbook.save(workbook_path)
+
+            if sys.platform.startswith("win"):
+                os.startfile(str(workbook_path))
+            else:
+                QDesktopServices.openUrl(QUrl.fromLocalFile(str(workbook_path)))
+            self.status.setText("RENAME register opened in Excel.")
+            self.log.append(f"RENAME register: {workbook_path}")
+        except Exception as error:
+            QMessageBox.critical(
+                self,
+                "Could not open RENAME register",
+                f"E-PIX PRO could not create or open the Excel register.\\n\\n{error}",
+            )
 
     def choose_single(self):
         f, _ = QFileDialog.getOpenFileName(
