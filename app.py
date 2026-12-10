@@ -10,7 +10,7 @@ import onnxruntime as ort
 from PIL import Image, ImageOps, ImageFilter, ImageChops, ImageEnhance
 from PySide6.QtCore import QObject, Signal, QThread, QTimer, Qt, QUrl, QSettings, QPoint
 from PySide6.QtGui import QPixmap, QDesktopServices, QIcon
-from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QGridLayout, QPushButton, QLabel, QFileDialog, QLineEdit, QProgressBar, QCheckBox, QTextEdit, QGroupBox, QMessageBox, QFrame, QSizePolicy, QDialog, QSlider, QScrollArea, QToolButton, QMenu)
+from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QGridLayout, QPushButton, QLabel, QFileDialog, QLineEdit, QProgressBar, QCheckBox, QTextEdit, QGroupBox, QMessageBox, QFrame, QSizePolicy, QDialog, QSlider, QScrollArea, QToolButton, QMenu, QTableWidget, QTableWidgetItem, QHeaderView)
 
 APP_NAME = "E-PIX PRO"
 RATIO = 35 / 45
@@ -1129,176 +1129,127 @@ class MainWindow(QMainWindow):
         self.clear_when_stopped = False
 
     def open_rename_register(self):
-        """Create and open a black, minimal manual photo rename register."""
-        try:
-            from openpyxl import Workbook, load_workbook
-            from openpyxl.styles import Alignment, Font, PatternFill, Border, Side
+        """Open an in-app temporary entry grid; never creates or saves a file."""
+        dialog = QDialog(self)
+        dialog.setWindowTitle("E-PIX PRO — RENAME")
+        dialog.setModal(True)
+        dialog.resize(1050, 650)
+        dialog.setMinimumSize(760, 480)
+        dialog.setStyleSheet("""
+            QDialog { background:#000000; color:#ffffff; }
+            QLabel { color:#ffffff; background:transparent; }
+            QTableWidget {
+                background:#000000; color:#ffffff; gridline-color:#333333;
+                border:1px solid #555555; selection-background-color:#333333;
+                selection-color:#ffffff; alternate-background-color:#080808;
+            }
+            QTableWidget::item { background:#000000; color:#ffffff; padding:6px; }
+            QHeaderView::section {
+                background:#000000; color:#ffffff; padding:10px;
+                border:1px solid #444444; font-weight:700;
+            }
+            QScrollBar:vertical, QScrollBar:horizontal {
+                background:#080808; width:12px; height:12px;
+            }
+            QPushButton {
+                background:#080808; color:#ffffff; border:1px solid #666666;
+                border-radius:8px; padding:9px 18px; font-weight:700;
+            }
+            QPushButton:hover { background:#202020; border-color:#ffffff; }
+        """)
 
-            register_dir = Path.home() / "Documents" / "E-PIX PRO"
-            register_dir.mkdir(parents=True, exist_ok=True)
-            workbook_path = register_dir / "E-PIX PRO RENAME REGISTER.xlsx"
-            # If the main register was locked during a previous launch, continue
-            # using its styled copy rather than repeatedly trying to overwrite it.
-            black_copy_path = register_dir / "E-PIX PRO RENAME REGISTER (BLACK COPY).xlsx"
-            if black_copy_path.exists():
-                workbook_path = black_copy_path
+        layout = QVBoxLayout(dialog)
+        layout.setContentsMargins(16, 16, 16, 16)
+        layout.setSpacing(12)
 
-            # Migrate the previous template and preserve manually entered details.
-            legacy_entries = []
-            if workbook_path.exists():
-                try:
-                    check = load_workbook(workbook_path, read_only=False, data_only=False)
-                    old_sheet = check["RENAME REGISTER"] if "RENAME REGISTER" in check.sheetnames else check.active
-                    headers = ["SL", "BADGE", "PASSPORT NO.", "PHOTO NUMBER"]
-                    first_row = [old_sheet.cell(1, col).value for col in range(1, 5)]
-                    if first_row != headers:
-                        old_headers = [old_sheet.cell(4, col).value for col in range(1, 5)]
-                        if old_headers == headers or old_sheet.tables:
-                            for old_row in range(5, min(old_sheet.max_row, 204) + 1):
-                                values = [old_sheet.cell(old_row, col).value for col in range(2, 5)]
-                                if any(value is not None for value in values):
-                                    legacy_entries.append((old_row - 3, values))
-                        check.close()
-                        stamp = time.strftime("%Y%m%d-%H%M%S")
-                        backup_path = workbook_path.with_name(
-                            f"{workbook_path.stem}.backup-{stamp}{workbook_path.suffix}"
-                        )
-                        os.replace(str(workbook_path), str(backup_path))
-                    else:
-                        check.close()
-                except Exception:
-                    if workbook_path.exists():
-                        stamp = time.strftime("%Y%m%d-%H%M%S")
-                        backup_path = workbook_path.with_name(
-                            f"{workbook_path.stem}.backup-{stamp}{workbook_path.suffix}"
-                        )
-                        os.replace(str(workbook_path), str(backup_path))
+        heading = QLabel("RENAME REGISTER")
+        heading.setStyleSheet("font-size:16pt;font-weight:800;color:#ffffff;")
+        layout.addWidget(heading)
 
-            if not workbook_path.exists():
-                workbook = Workbook()
-                sheet = workbook.active
-                sheet.title = "RENAME REGISTER"
-                sheet.sheet_view.showGridLines = False
-                sheet.sheet_view.zoomScale = 90
-                sheet.sheet_properties.tabColor = "000000"
+        note = QLabel(
+            "Temporary working area only — entries exist only while this window is open. "
+            "Nothing is saved to Excel or to your computer."
+        )
+        note.setWordWrap(True)
+        note.setStyleSheet("font-size:9pt;color:#bdbdbd;")
+        layout.addWidget(note)
 
-                black_fill = PatternFill(fill_type="solid", fgColor="000000")
-                white_font = Font(name="Arial", size=10, color="FFFFFF")
-                header_font = Font(name="Arial", size=11, bold=True, color="FFFFFF")
-                subtle_border = Side(style="thin", color="333333")
-                headers = ["SL", "BADGE", "PASSPORT NO.", "PHOTO NUMBER"]
+        table = QTableWidget(200, 4, dialog)
+        table.setHorizontalHeaderLabels(
+            ["SL", "BADGE", "PASSPORT NO.", "PHOTO NUMBER"]
+        )
+        table.setAlternatingRowColors(False)
+        table.setShowGrid(True)
+        table.setSelectionBehavior(QTableWidget.SelectItems)
+        table.setSelectionMode(QTableWidget.ExtendedSelection)
+        table.setEditTriggers(
+            QTableWidget.DoubleClicked
+            | QTableWidget.SelectedClicked
+            | QTableWidget.EditKeyPressed
+            | QTableWidget.AnyKeyPressed
+        )
+        table.verticalHeader().setVisible(True)
+        table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeToContents)
+        table.horizontalHeader().setSectionResizeMode(1, QHeaderView.Stretch)
+        table.horizontalHeader().setSectionResizeMode(2, QHeaderView.Stretch)
+        table.horizontalHeader().setSectionResizeMode(3, QHeaderView.Stretch)
+        table.verticalHeader().setDefaultSectionSize(30)
+        table.setStyleSheet(table.styleSheet() + """
+            QTableWidget::item:selected { background:#303030; color:#ffffff; }
+        """)
 
-                # Start immediately with the four headings; no title or subtitle.
-                for col, heading in enumerate(headers, start=1):
-                    cell = sheet.cell(row=1, column=col, value=heading)
-                    cell.fill = black_fill
-                    cell.font = header_font
-                    cell.alignment = Alignment(horizontal="center", vertical="center")
-                    cell.border = Border(bottom=subtle_border)
-                sheet.row_dimensions[1].height = 30
+        for row in range(200):
+            serial = QTableWidgetItem(str(row + 1))
+            serial.setTextAlignment(Qt.AlignCenter)
+            serial.setFlags(serial.flags() & ~Qt.ItemIsEditable)
+            table.setItem(row, 0, serial)
+            for col in range(1, 4):
+                entry = QTableWidgetItem("")
+                entry.setTextAlignment(Qt.AlignCenter)
+                table.setItem(row, col, entry)
 
-                for row in range(2, 202):
-                    for col in range(1, 5):
-                        cell = sheet.cell(row=row, column=col)
-                        cell.fill = black_fill
-                        cell.font = white_font
-                        cell.alignment = Alignment(horizontal="center", vertical="center")
-                        cell.border = Border(bottom=Side(style="hair", color="222222"))
-                        if col == 1:
-                            cell.value = row - 1
-                        else:
-                            cell.number_format = "@"
-                    sheet.row_dimensions[row].height = 23
+        layout.addWidget(table, 1)
 
-                for new_row, values in legacy_entries:
-                    if 2 <= new_row <= 201:
-                        for col, value in enumerate(values, start=2):
-                            if value is not None:
-                                sheet.cell(row=new_row, column=col, value=value)
+        controls = QHBoxLayout()
+        add_rows_button = QPushButton("＋  ADD 50 ROWS")
+        clear_button = QPushButton("CLEAR ENTRIES")
+        close_button = QPushButton("CLOSE")
+        add_rows_button.clicked.connect(
+            lambda: self._add_rename_rows(table, 50)
+        )
+        clear_button.clicked.connect(
+            lambda: self._clear_rename_entries(table)
+        )
+        close_button.clicked.connect(dialog.accept)
+        controls.addWidget(add_rows_button)
+        controls.addWidget(clear_button)
+        controls.addStretch(1)
+        controls.addWidget(close_button)
+        layout.addLayout(controls)
 
-                for column, width in {"A": 10, "B": 22, "C": 30, "D": 25}.items():
-                    sheet.column_dimensions[column].width = width
+        dialog.exec()
 
-                sheet.freeze_panes = "B2"
-                sheet.auto_filter.ref = "A1:D201"
-                sheet.page_setup.orientation = "landscape"
-                sheet.page_setup.fitToWidth = 1
-                sheet.page_setup.fitToHeight = 0
-                sheet.sheet_properties.pageSetUpPr.fitToPage = True
-                sheet.print_title_rows = "1:1"
-                sheet.print_area = "A1:D201"
+    def _add_rename_rows(self, table, count=50):
+        """Append blank rows to the temporary in-memory rename grid."""
+        first = table.rowCount()
+        table.setRowCount(first + count)
+        for row in range(first, first + count):
+            serial = QTableWidgetItem(str(row + 1))
+            serial.setTextAlignment(Qt.AlignCenter)
+            serial.setFlags(serial.flags() & ~Qt.ItemIsEditable)
+            table.setItem(row, 0, serial)
+            for col in range(1, 4):
+                entry = QTableWidgetItem("")
+                entry.setTextAlignment(Qt.AlignCenter)
+                table.setItem(row, col, entry)
 
-                temporary_path = workbook_path.with_name(workbook_path.stem + ".tmp.xlsx")
-                try:
-                    workbook.save(temporary_path)
-                    verify = load_workbook(temporary_path, read_only=False, data_only=False)
-                    verify_sheet = verify["RENAME REGISTER"]
-                    if [verify_sheet.cell(1, col).value for col in range(1, 5)] != headers:
-                        raise RuntimeError("The Excel register headings could not be verified.")
-                    verify.close()
-                    os.replace(str(temporary_path), str(workbook_path))
-                finally:
-                    if temporary_path.exists():
-                        temporary_path.unlink()
-
-            # Apply a black background and white text to the ENTIRE Excel grid,
-            # not just the four register columns. This also updates workbooks
-            # that were created by an earlier version of E-PIX PRO.
-            from openpyxl.formatting.rule import FormulaRule
-            appearance_book = load_workbook(workbook_path)
-            appearance_sheet = (
-                appearance_book["RENAME REGISTER"]
-                if "RENAME REGISTER" in appearance_book.sheetnames
-                else appearance_book.active
-            )
-            appearance_sheet.sheet_view.showGridLines = False
-            appearance_sheet.sheet_properties.tabColor = "000000"
-            appearance_sheet.conditional_formatting.add(
-                "A1:XFD1048576",
-                FormulaRule(
-                    formula=["TRUE"],
-                    fill=PatternFill(fill_type="solid", fgColor="000000"),
-                    font=Font(name="Arial", size=10, color="FFFFFF"),
-                    stopIfTrue=True,
-                ),
-            )
-            # Save to a temporary file first. Excel locks an open workbook on
-            # Windows, so replacing the original can raise PermissionError.
-            temporary_appearance = workbook_path.with_name(
-                workbook_path.stem + ".appearance.tmp.xlsx"
-            )
-            try:
-                appearance_book.save(temporary_appearance)
-                appearance_book.close()
-                try:
-                    os.replace(str(temporary_appearance), str(workbook_path))
-                except PermissionError:
-                    # Do not disturb the workbook currently open in Excel.
-                    # Open a separate styled copy containing the saved entries.
-                    fallback_path = black_copy_path
-                    if fallback_path.exists():
-                        stamp = time.strftime("%Y%m%d-%H%M%S")
-                        fallback_path = register_dir / (
-                            f"E-PIX PRO RENAME REGISTER (BLACK COPY {stamp}).xlsx"
-                        )
-                    os.replace(str(temporary_appearance), str(fallback_path))
-                    workbook_path = fallback_path
-            finally:
-                if temporary_appearance.exists():
-                    temporary_appearance.unlink()
-
-            if sys.platform.startswith("win"):
-                os.startfile(str(workbook_path))
-            else:
-                QDesktopServices.openUrl(QUrl.fromLocalFile(str(workbook_path)))
-            self.status.setText("RENAME register opened in Excel.")
-            self.log.append(f"RENAME register: {workbook_path}")
-        except Exception as error:
-            QMessageBox.critical(
-                self,
-                "Could not open RENAME register",
-                f"E-PIX PRO could not create or open the Excel register.\\n\\n{error}",
-            )
+    def _clear_rename_entries(self, table):
+        """Clear manually entered cells without changing serial numbers."""
+        for row in range(table.rowCount()):
+            for col in range(1, 4):
+                item = table.item(row, col)
+                if item is not None:
+                    item.setText("")
 
     def choose_single(self):
         f, _ = QFileDialog.getOpenFileName(
