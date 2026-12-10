@@ -1138,16 +1138,26 @@ class MainWindow(QMainWindow):
             register_dir.mkdir(parents=True, exist_ok=True)
             workbook_path = register_dir / "E-PIX PRO RENAME REGISTER.xlsx"
 
-            # Reuse a valid register so manually entered data is never replaced.
+            # Reuse a current register; migrate the earlier table-based template.
+            legacy_entries = []
             if workbook_path.exists():
                 try:
-                    check = load_workbook(workbook_path, read_only=True, data_only=False)
+                    check = load_workbook(workbook_path, read_only=False, data_only=False)
+                    old_sheet = check["RENAME REGISTER"] if "RENAME REGISTER" in check.sheetnames else check.active
+                    if old_sheet.tables:
+                        # Retain any details the user may already have typed.
+                        for old_row in range(5, min(old_sheet.max_row, 204) + 1):
+                            values = [old_sheet.cell(old_row, col).value for col in range(2, 5)]
+                            if any(value is not None for value in values):
+                                legacy_entries.append((old_row, values))
+                        check.close()
+                        raise ValueError("Older table-based register needs compatibility migration.")
                     check.close()
                 except Exception:
-                    # Keep the damaged workbook as a backup before recreating it.
+                    # Keep the original intact as a backup before recreating it.
                     stamp = time.strftime("%Y%m%d-%H%M%S")
                     backup_path = workbook_path.with_name(
-                        f"{workbook_path.stem}.damaged-{stamp}{workbook_path.suffix}"
+                        f"{workbook_path.stem}.backup-{stamp}{workbook_path.suffix}"
                     )
                     os.replace(str(workbook_path), str(backup_path))
 
@@ -1192,6 +1202,12 @@ class MainWindow(QMainWindow):
                         cell.alignment = Alignment(horizontal="center", vertical="center")
                         cell.number_format = "@"
                     sheet.row_dimensions[row].height = 22
+
+                # Carry over manually entered values from the previous template.
+                for old_row, values in legacy_entries:
+                    for col, value in enumerate(values, start=2):
+                        if value is not None:
+                            sheet.cell(row=old_row, column=col, value=value)
 
                 for column, width in {"A": 10, "B": 22, "C": 30, "D": 25}.items():
                     sheet.column_dimensions[column].width = width
