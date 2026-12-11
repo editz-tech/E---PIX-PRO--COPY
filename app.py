@@ -1433,6 +1433,25 @@ class MainWindow(QMainWindow):
         controls.addWidget(add_rows_button)
         controls.addWidget(clear_button)
         controls.addStretch(1)
+
+        # Placeholder START button only. Its action will be defined later.
+        start_button = QPushButton("START")
+        start_button.setMinimumSize(190, 48)
+        start_button.setCursor(Qt.PointingHandCursor)
+        start_button.setStyleSheet("""
+            QPushButton {
+                background:#080808;
+                color:#ffffff;
+                border:2px solid #555555;
+                border-radius:6px;
+                padding:8px 24px;
+                font-size:13pt;
+                font-weight:800;
+            }
+            QPushButton:hover { background:#202020; border-color:#888888; }
+            QPushButton:pressed { background:#303030; }
+        """)
+        controls.addWidget(start_button, 0, Qt.AlignRight)
         layout.addLayout(controls)
 
         dialog.exec()
