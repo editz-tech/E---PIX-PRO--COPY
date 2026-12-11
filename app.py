@@ -1135,6 +1135,7 @@ class MainWindow(QMainWindow):
         dialog.setModal(True)
         dialog.resize(1050, 650)
         dialog.setMinimumSize(760, 480)
+        dialog.setWindowFlag(Qt.WindowMaximizeButtonHint, True)
         dialog.setStyleSheet("""
             QDialog { background:#000000; color:#ffffff; }
             QLabel { color:#ffffff; background:transparent; }
@@ -1196,7 +1197,13 @@ class MainWindow(QMainWindow):
         table.verticalHeader().setDefaultSectionSize(30)
         table.setStyleSheet(table.styleSheet() + """
             QTableWidget::item:selected { background:#303030; color:#ffffff; }
+            QTableWidget QLineEdit {
+                background:#000000; color:#ffffff; selection-background-color:#555555;
+                selection-color:#ffffff; border:2px solid #ffffff;
+                padding:5px; font-size:14pt; font-weight:700;
+            }
         """)
+        table.setFont(QFont("Segoe UI", 12, QFont.Bold))
 
         for row in range(200):
             serial = QTableWidgetItem(str(row + 1))
@@ -1213,7 +1220,16 @@ class MainWindow(QMainWindow):
         controls = QHBoxLayout()
         add_rows_button = QPushButton("＋  ADD 50 ROWS")
         clear_button = QPushButton("CLEAR ENTRIES")
+        maximize_button = QPushButton("MAXIMIZE")
         close_button = QPushButton("CLOSE")
+        def toggle_rename_maximize():
+            if dialog.isMaximized():
+                dialog.showNormal()
+                maximize_button.setText("MAXIMIZE")
+            else:
+                dialog.showMaximized()
+                maximize_button.setText("RESTORE")
+        maximize_button.clicked.connect(toggle_rename_maximize)
         add_rows_button.clicked.connect(
             lambda: self._add_rename_rows(table, 50)
         )
@@ -1224,6 +1240,7 @@ class MainWindow(QMainWindow):
         controls.addWidget(add_rows_button)
         controls.addWidget(clear_button)
         controls.addStretch(1)
+        controls.addWidget(maximize_button)
         controls.addWidget(close_button)
         layout.addLayout(controls)
 
