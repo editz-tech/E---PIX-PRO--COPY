@@ -785,19 +785,28 @@ class MainWindow(QMainWindow):
         header.addWidget(self.logo_label)
         header.addStretch(1)
 
-        # Round RENAME shortcut beside the round sun adjustment control.
-        self.rename_button = QPushButton("✎")
+        # Round RENAME shortcut, matching the sun button's white circular outline.
+        self.rename_button = QPushButton("")
         self.rename_button.setFixedSize(58, 58)
         self.rename_button.setCursor(Qt.PointingHandCursor)
         self.rename_button.setToolTip("Open the temporary in-app rename workspace.")
         self.rename_button.setStyleSheet("""
             QPushButton {
-                background:#000000; color:#ffffff; border:2px solid #ff4b16;
-                border-radius:29px; padding:8px; font-size:24px; font-weight:700;
+                background:#000000; border:1px solid #777777;
+                border-radius:29px; padding:0px;
             }
-            QPushButton:hover { border-color:#ff7548; background:#171717; }
+            QPushButton:hover { border-color:#ffffff; background:#171717; }
             QPushButton:pressed { background:#292929; }
         """)
+        rename_button_label = QLabel(
+            "<span style='font-size:21px;font-weight:700;'>✎</span>"
+            "<br><span style='font-size:8px;font-weight:700;letter-spacing:0.3px;'>RENAME</span>",
+            self.rename_button
+        )
+        rename_button_label.setAlignment(Qt.AlignCenter)
+        rename_button_label.setGeometry(0, 1, 58, 56)
+        rename_button_label.setStyleSheet("color:#ffffff;background:transparent;border:0;")
+        rename_button_label.setAttribute(Qt.WA_TransparentForMouseEvents, True)
         self.rename_button.clicked.connect(self.open_rename_register)
         header.addWidget(self.rename_button)
 
