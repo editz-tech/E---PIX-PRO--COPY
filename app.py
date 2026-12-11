@@ -1135,7 +1135,14 @@ class MainWindow(QMainWindow):
         dialog.setModal(True)
         dialog.resize(1050, 650)
         dialog.setMinimumSize(760, 480)
-        dialog.setWindowFlag(Qt.WindowMaximizeButtonHint, True)
+        # Use the native Windows title bar for minimize, maximize/restore, and close.
+        # Do not draw duplicate in-page window-control buttons.
+        dialog.setWindowFlags(
+            Qt.Window
+            | Qt.WindowMinimizeButtonHint
+            | Qt.WindowMaximizeButtonHint
+            | Qt.WindowCloseButtonHint
+        )
         dialog.setStyleSheet("""
             QDialog { background:#000000; color:#ffffff; }
             QLabel { color:#ffffff; background:transparent; }
@@ -1226,31 +1233,15 @@ class MainWindow(QMainWindow):
         controls = QHBoxLayout()
         add_rows_button = QPushButton("＋  ADD 50 ROWS")
         clear_button = QPushButton("CLEAR ENTRIES")
-        minimize_button = QPushButton("MINIMIZE")
-        maximize_button = QPushButton("MAXIMIZE")
-        close_button = QPushButton("CLOSE")
-        minimize_button.clicked.connect(dialog.showMinimized)
-        def toggle_rename_maximize():
-            if dialog.isMaximized():
-                dialog.showNormal()
-                maximize_button.setText("MAXIMIZE")
-            else:
-                dialog.showMaximized()
-                maximize_button.setText("RESTORE")
-        maximize_button.clicked.connect(toggle_rename_maximize)
         add_rows_button.clicked.connect(
             lambda: self._add_rename_rows(table, 50)
         )
         clear_button.clicked.connect(
             lambda: self._clear_rename_entries(table)
         )
-        close_button.clicked.connect(dialog.accept)
         controls.addWidget(add_rows_button)
         controls.addWidget(clear_button)
         controls.addStretch(1)
-        controls.addWidget(minimize_button)
-        controls.addWidget(maximize_button)
-        controls.addWidget(close_button)
         layout.addLayout(controls)
 
         dialog.exec()
