@@ -1139,6 +1139,12 @@ class MainWindow(QMainWindow):
         dialog.setStyleSheet("""
             QDialog { background:#000000; color:#ffffff; }
             QLabel { color:#ffffff; background:transparent; }
+            QLineEdit {
+                background-color:#000000; color:#ffffff;
+                selection-background-color:#555555; selection-color:#ffffff;
+                border:2px solid #ffffff; padding:6px;
+                font-family:"Segoe UI"; font-size:14pt; font-weight:700;
+            }
             QTableWidget {
                 background:#000000; color:#ffffff; gridline-color:#333333;
                 border:1px solid #555555; selection-background-color:#333333;
@@ -1220,8 +1226,10 @@ class MainWindow(QMainWindow):
         controls = QHBoxLayout()
         add_rows_button = QPushButton("＋  ADD 50 ROWS")
         clear_button = QPushButton("CLEAR ENTRIES")
+        minimize_button = QPushButton("MINIMIZE")
         maximize_button = QPushButton("MAXIMIZE")
         close_button = QPushButton("CLOSE")
+        minimize_button.clicked.connect(dialog.showMinimized)
         def toggle_rename_maximize():
             if dialog.isMaximized():
                 dialog.showNormal()
@@ -1240,6 +1248,7 @@ class MainWindow(QMainWindow):
         controls.addWidget(add_rows_button)
         controls.addWidget(clear_button)
         controls.addStretch(1)
+        controls.addWidget(minimize_button)
         controls.addWidget(maximize_button)
         controls.addWidget(close_button)
         layout.addLayout(controls)
