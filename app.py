@@ -629,17 +629,19 @@ class SecretSealDialog(QDialog):
 
 
 class VisibleTextDelegate(QStyledItemDelegate):
-    """Use a plain, unmasked text editor with explicit live text handling."""
+    """Plain inline editor: no nested box, border, or password masking."""
     def createEditor(self, parent, option, index):
         editor = QLineEdit(parent)
         editor.setEchoMode(QLineEdit.Normal)
         editor.setInputMask("")
+        editor.setFrame(False)
+        editor.setContentsMargins(0, 0, 0, 0)
         editor.setFont(QFont("Arial", 14, QFont.Normal))
         editor.setInputMethodHints(Qt.ImhNone)
         editor.setStyleSheet(
-            "QLineEdit { background:#000000; color:#ffffff; "
+            "QLineEdit { background:transparent; color:#ffffff; "
             "selection-background-color:#555555; selection-color:#ffffff; "
-            "border:2px solid #ffffff; padding:5px; "
+            "border:0; outline:0; padding:0 4px; "
             "font-family:Arial; font-size:14pt; font-weight:400; }"
         )
         return editor
@@ -1289,11 +1291,15 @@ class MainWindow(QMainWindow):
         table.horizontalHeader().setSectionResizeMode(3, QHeaderView.Stretch)
         table.verticalHeader().setDefaultSectionSize(30)
         table.setStyleSheet(table.styleSheet() + """
-            QTableWidget::item:selected { background:#303030; color:#ffffff; }
+            QTableWidget::item:selected {
+                background:#202020; color:#ffffff;
+                border:1px solid #484848;
+            }
             QTableWidget QLineEdit {
-                background:#000000; color:#ffffff; selection-background-color:#555555;
-                selection-color:#ffffff; border:2px solid #ffffff;
-                padding:5px; font-size:14pt; font-weight:700;
+                background:transparent; color:#ffffff;
+                selection-background-color:#555555; selection-color:#ffffff;
+                border:0; outline:0; padding:0 4px;
+                font-family:Arial; font-size:14pt; font-weight:400;
             }
         """)
         table.setFont(QFont("Segoe UI", 13, QFont.DemiBold))
