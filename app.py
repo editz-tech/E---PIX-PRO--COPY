@@ -1272,22 +1272,22 @@ class MainWindow(QMainWindow):
         layout.setContentsMargins(16, 16, 16, 16)
         layout.setSpacing(12)
 
-        # Office-style ribbon: compact tools arranged in labeled groups.
+        # Full Excel-inspired ribbon, recoloured to E-PIX PRO black/white.
         ribbon = QTabWidget(dialog)
         ribbon.setDocumentMode(True)
         ribbon.setStyleSheet("""
-            QTabWidget::pane { border:1px solid #3a3a3a; background:#080808; }
-            QTabBar::tab { background:#151515; color:#eeeeee; padding:9px 22px;
-                           min-width:62px; border:1px solid #383838; margin-right:2px; }
-            QTabBar::tab:selected { background:#303030; color:#ffffff;
-                                    border-bottom:3px solid #eeeeee; }
+            QTabWidget::pane { border:1px solid #343434; background:#050505; }
+            QTabBar { background:#080808; }
+            QTabBar::tab { background:#111111; color:#f2f2f2; padding:8px 15px;
+                min-width:54px; border:1px solid #383838; margin-right:2px; }
+            QTabBar::tab:selected { background:#292929; color:#ffffff; border-bottom:3px solid #ffffff; }
         """)
         layout.addWidget(ribbon)
 
         def add_ribbon_tab(name):
             page = QWidget()
             row = QHBoxLayout(page)
-            row.setContentsMargins(7, 5, 7, 2)
+            row.setContentsMargins(7, 5, 7, 3)
             row.setSpacing(5)
             row.addStretch(1)
             ribbon.addTab(page, name)
@@ -1296,10 +1296,7 @@ class MainWindow(QMainWindow):
         def add_group(row, caption):
             frame = QFrame()
             frame.setObjectName("RibbonGroup")
-            frame.setStyleSheet(
-                "QFrame#RibbonGroup { background:#090909; border:1px solid #292929; "
-                "border-radius:3px; }"
-            )
+            frame.setStyleSheet("QFrame#RibbonGroup { background:#080808; border:1px solid #303030; border-radius:3px; }")
             outer = QVBoxLayout(frame)
             outer.setContentsMargins(5, 3, 5, 2)
             outer.setSpacing(1)
@@ -1309,24 +1306,22 @@ class MainWindow(QMainWindow):
             outer.addLayout(tools)
             title = QLabel(caption)
             title.setAlignment(Qt.AlignCenter)
-            title.setStyleSheet("color:#a8a8a8; font-size:8pt; border:0;")
+            title.setStyleSheet("color:#aaaaaa; font-size:8pt; border:0;")
             outer.addWidget(title)
             row.insertWidget(row.count() - 1, frame)
             return tools
 
         def add_cmd(group, label, callback, symbol=""):
             button = QToolButton()
-            button.setText((symbol + "\\n" if symbol else "") + label)
+            button.setText((symbol + "\n" if symbol else "") + label)
             button.setToolButtonStyle(Qt.ToolButtonTextOnly)
-            button.setToolTip(label.replace("\\n", " "))
-            button.setMinimumSize(58, 48)
+            button.setToolTip(label.replace("\n", " "))
+            button.setMinimumSize(43, 48)
             button.setCursor(Qt.PointingHandCursor)
             button.setStyleSheet("""
-                QToolButton {
-                    background:transparent; color:#f2f2f2; border:1px solid transparent;
-                    border-radius:3px; padding:3px 5px; font-size:8pt; font-weight:600;
-                }
-                QToolButton:hover { background:#292929; border:1px solid #666666; }
+                QToolButton { background:transparent; color:#f2f2f2; border:1px solid transparent;
+                    border-radius:3px; padding:2px 4px; font-size:8pt; font-weight:600; }
+                QToolButton:hover { background:#292929; border:1px solid #777777; }
                 QToolButton:pressed { background:#414141; }
             """)
             button.clicked.connect(callback)
@@ -1338,8 +1333,13 @@ class MainWindow(QMainWindow):
             if not indexes and table.currentIndex().isValid():
                 indexes = [table.currentIndex()]
             return [table.item(index.row(), index.column()) for index in indexes
-                    if table.item(index.row(), index.column()) is not None
-                    and index.column() > 0]
+                    if table.item(index.row(), index.column()) is not None and index.column() > 0]
+
+        def selected_cells():
+            indexes = table.selectedIndexes()
+            if not indexes and table.currentIndex().isValid():
+                indexes = [table.currentIndex()]
+            return [(index.row(), index.column()) for index in indexes if index.column() > 0]
 
         def edit_font(change):
             for item in selected_items():
@@ -1351,79 +1351,284 @@ class MainWindow(QMainWindow):
             for item in selected_items():
                 item.setTextAlignment(alignment)
 
-        home = add_ribbon_tab("HOME")
-        clipboard = add_group(home, "Clipboard")
-        add_cmd(clipboard, "Paste", lambda: table.keyPressEvent(
-            QKeyEvent(QKeyEvent.KeyPress, Qt.Key_V, Qt.ControlModifier)), "▣")
-        add_cmd(clipboard, "Cut", lambda: table.keyPressEvent(
-            QKeyEvent(QKeyEvent.KeyPress, Qt.Key_X, Qt.ControlModifier)), "✂")
-        add_cmd(clipboard, "Copy", lambda: table.keyPressEvent(
-            QKeyEvent(QKeyEvent.KeyPress, Qt.Key_C, Qt.ControlModifier)), "▢")
-
-        font_group = add_group(home, "Font")
-        font_size = QComboBox()
-        font_size.addItems(["10", "11", "12", "13", "14", "16", "18", "20", "24"])
-        font_size.setCurrentText("13")
-        font_size.setFixedWidth(58)
-        font_size.setToolTip("Font size for selected cells")
-        font_size.currentTextChanged.connect(
-            lambda value: edit_font(lambda font: font.setPointSize(int(value)))
-        )
-        font_group.addWidget(font_size)
-        add_cmd(font_group, "Bold", lambda: edit_font(lambda font: font.setBold(not font.bold())), "B")
-        add_cmd(font_group, "Italic", lambda: edit_font(lambda font: font.setItalic(not font.italic())), "I")
-        add_cmd(font_group, "Under", lambda: edit_font(lambda font: font.setUnderline(not font.underline())), "U")
         def choose_font_colour():
-            colour = QColorDialog.getColor(Qt.white, dialog, "Choose text colour")
+            colour = QColorDialog.getColor(Qt.white, dialog, "Font colour")
             if colour.isValid():
                 for item in selected_items():
                     item.setForeground(colour)
-        add_cmd(font_group, "Colour", choose_font_colour, "A")
+
+        def choose_fill_colour():
+            colour = QColorDialog.getColor(Qt.black, dialog, "Cell fill colour")
+            if colour.isValid():
+                for item in selected_items():
+                    item.setBackground(colour)
+
+        def apply_number_format(kind):
+            for item in selected_items():
+                raw = item.text().strip().replace(",", "").replace("$", "").replace("%", "")
+                try:
+                    value = float(raw)
+                except ValueError:
+                    continue
+                if kind == "Currency":
+                    item.setText(f"USD {value:,.2f}")
+                elif kind == "Percentage":
+                    item.setText(f"{value * 100:g}%")
+                elif kind in ("Comma Style", "Number"):
+                    item.setText(f"{value:,.2f}")
+                elif kind == "General":
+                    item.setText(str(int(value)) if value.is_integer() else str(value))
+
+        def insert_row():
+            row = max(0, table.currentRow())
+            table.insertRow(row)
+            for col in range(table.columnCount()):
+                table.setItem(row, col, QTableWidgetItem("" if col else str(row + 1)))
+            for r in range(row + 1, table.rowCount()):
+                if table.item(r, 0):
+                    table.item(r, 0).setText(str(r + 1))
+
+        def delete_rows():
+            rows = sorted({r for r, _c in selected_cells()}, reverse=True)
+            if not rows and table.currentRow() >= 0:
+                rows = [table.currentRow()]
+            for row in rows:
+                table.removeRow(row)
+            for r in range(table.rowCount()):
+                if table.item(r, 0):
+                    table.item(r, 0).setText(str(r + 1))
+
+        def insert_column():
+            col = max(1, table.currentColumn())
+            table.insertColumn(col)
+            table.setHorizontalHeaderItem(col, QTableWidgetItem("NEW COLUMN"))
+
+        def delete_columns():
+            for col in sorted({c for _r, c in selected_cells() if c > 0}, reverse=True):
+                table.removeColumn(col)
+
+        def key_action(key):
+            table.keyPressEvent(QKeyEvent(QKeyEvent.KeyPress, key, Qt.ControlModifier))
+
+        def autosum():
+            col = table.currentColumn()
+            if col <= 0:
+                col = 1
+            rows, numbers = [], []
+            for r in range(table.rowCount()):
+                item = table.item(r, col)
+                if item:
+                    try:
+                        numbers.append(float(item.text().replace(",", "")))
+                        rows.append(r)
+                    except ValueError:
+                        pass
+            if not numbers:
+                QMessageBox.information(dialog, "AutoSum", "No numeric values found in this column.")
+                return
+            target = min(table.rowCount() - 1, max(rows) + 1)
+            table.setItem(target, col, QTableWidgetItem(f"{sum(numbers):g}"))
+            table.setCurrentCell(target, col)
+
+        def fill_down():
+            cells = selected_cells()
+            if len(cells) < 2:
+                return
+            first = table.item(*cells[0])
+            if first:
+                for row, col in cells[1:]:
+                    table.item(row, col).setText(first.text())
+
+        def clear_selected():
+            for item in selected_items():
+                item.setText("")
+
+        def find_text():
+            value, ok = QInputDialog.getText(dialog, "Find", "Find text:")
+            if not ok or not value:
+                return
+            for row in range(table.rowCount()):
+                for col in range(1, table.columnCount()):
+                    item = table.item(row, col)
+                    if item and value.casefold() in item.text().casefold():
+                        table.setCurrentCell(row, col)
+                        table.scrollToItem(item)
+                        return
+            QMessageBox.information(dialog, "Find", "No matching text was found.")
+
+        def conditional_format():
+            for row, col in selected_cells():
+                item = table.item(row, col)
+                if item:
+                    try:
+                        number = float(item.text().replace(",", ""))
+                        item.setBackground(QColor("#263b26" if number >= 0 else "#4a2929"))
+                    except ValueError:
+                        item.setBackground(QColor("#292929"))
+
+        def format_as_table():
+            for row in range(table.rowCount()):
+                for col in range(1, table.columnCount()):
+                    item = table.item(row, col)
+                    if item:
+                        item.setBackground(QColor("#171717" if row % 2 else "#080808"))
+
+        def cell_styles():
+            for item in selected_items():
+                font = item.font()
+                font.setBold(True)
+                item.setFont(font)
+                item.setForeground(QColor("#ffffff"))
+                item.setBackground(QColor("#252525"))
+
+        def set_row_height():
+            self._set_rename_row_height(table, dialog)
+
+        def set_column_width():
+            self._set_rename_column_width(table, dialog)
+
+        def reset_format():
+            self._reset_rename_format(table)
+
+        def merge_center():
+            QMessageBox.information(dialog, "Merge & Center", "Cell merging is not enabled in this temporary register.")
+
+        def add_font_size(delta):
+            edit_font(lambda font: font.setPointSize(max(7, min(36, font.pointSize() + delta))))
+
+        def set_font_family(family):
+            edit_font(lambda font: font.setFamily(family))
+
+        # Excel-like top-level tabs.
+        file_tab = add_ribbon_tab("File")
+        file_group = add_group(file_tab, "Workbook")
+        add_cmd(file_group, "Back", lambda: ribbon.setCurrentIndex(1), "←")
+        add_cmd(file_group, "Close", dialog.close, "×")
+
+        home = add_ribbon_tab("Home")
+        clipboard = add_group(home, "Clipboard")
+        add_cmd(clipboard, "Paste", lambda: key_action(Qt.Key_V), "▣")
+        add_cmd(clipboard, "Cut", lambda: key_action(Qt.Key_X), "✂")
+        add_cmd(clipboard, "Copy", lambda: key_action(Qt.Key_C), "▢")
+
+        font_group = add_group(home, "Font")
+        font_family = QComboBox()
+        font_family.addItems(["Arial", "Aptos", "Aptos Narrow", "Calibri", "Cambria", "Consolas", "Segoe UI", "Times New Roman"])
+        font_family.setCurrentText("Arial")
+        font_family.setMinimumWidth(112)
+        font_family.currentTextChanged.connect(set_font_family)
+        font_group.addWidget(font_family)
+        font_size = QComboBox()
+        font_size.addItems(["8", "9", "10", "11", "12", "14", "16", "18", "20", "24", "28", "36"])
+        font_size.setCurrentText("13")
+        font_size.setFixedWidth(52)
+        font_size.currentTextChanged.connect(lambda value: edit_font(lambda font: font.setPointSize(int(value))))
+        font_group.addWidget(font_size)
+        add_cmd(font_group, "Increase", lambda: add_font_size(1), "A↑")
+        add_cmd(font_group, "Decrease", lambda: add_font_size(-1), "A↓")
+        add_cmd(font_group, "Bold", lambda: edit_font(lambda font: font.setBold(not font.bold())), "B")
+        add_cmd(font_group, "Italic", lambda: edit_font(lambda font: font.setItalic(not font.italic())), "I")
+        add_cmd(font_group, "Underline", lambda: edit_font(lambda font: font.setUnderline(not font.underline())), "U")
+        add_cmd(font_group, "Borders", lambda: [item.setData(Qt.UserRole, "border") for item in selected_items()], "▦")
+        add_cmd(font_group, "Fill", choose_fill_colour, "▰")
+        add_cmd(font_group, "Font Colour", choose_font_colour, "A")
 
         alignment_group = add_group(home, "Alignment")
+        add_cmd(alignment_group, "Top", lambda: set_alignment(Qt.AlignTop | Qt.AlignHCenter), "↑")
+        add_cmd(alignment_group, "Middle", lambda: set_alignment(Qt.AlignVCenter | Qt.AlignHCenter), "↕")
+        add_cmd(alignment_group, "Bottom", lambda: set_alignment(Qt.AlignBottom | Qt.AlignHCenter), "↓")
         add_cmd(alignment_group, "Left", lambda: set_alignment(Qt.AlignLeft | Qt.AlignVCenter), "≡")
         add_cmd(alignment_group, "Center", lambda: set_alignment(Qt.AlignCenter), "☰")
         add_cmd(alignment_group, "Right", lambda: set_alignment(Qt.AlignRight | Qt.AlignVCenter), "≡")
+        add_cmd(alignment_group, "Wrap Text", lambda: table.setWordWrap(not table.wordWrap()), "↵")
+        add_cmd(alignment_group, "Merge & Center", merge_center, "▣")
 
-        insert = add_ribbon_tab("INSERT")
-        cells_group = add_group(insert, "Cells")
-        add_cmd(cells_group, "Insert Row", lambda: table.insertRow(max(0, table.currentRow())), "＋")
-        add_cmd(cells_group, "Add 50", lambda: self._add_rename_rows(table, 50), "▤")
-        add_cmd(cells_group, "Insert Col", lambda: table.insertColumn(max(1, table.currentColumn())), "＋")
-        add_cmd(cells_group, "Add Col", lambda: (
-            table.setColumnCount(table.columnCount() + 1),
-            table.setHorizontalHeaderItem(table.columnCount() - 1, QTableWidgetItem("NEW COLUMN"))
-        ), "▥")
+        number_group = add_group(home, "Number")
+        number_format = QComboBox()
+        number_format.addItems(["General", "Number", "Currency", "Percentage", "Comma Style"])
+        number_format.setMinimumWidth(105)
+        number_format.currentTextChanged.connect(apply_number_format)
+        number_group.addWidget(number_format)
+        add_cmd(number_group, "Currency", lambda: apply_number_format("Currency"), "$")
+        add_cmd(number_group, "Percent", lambda: apply_number_format("Percentage"), "%")
+        add_cmd(number_group, "Comma", lambda: apply_number_format("Comma Style"), ",")
+        add_cmd(number_group, "Add Decimal", lambda: apply_number_format("Number"), ".0↑")
+        add_cmd(number_group, "Remove Decimal", lambda: apply_number_format("General"), ".0↓")
 
-        data_tab = add_ribbon_tab("DATA")
+        styles_group = add_group(home, "Styles")
+        add_cmd(styles_group, "Conditional\nFormatting", conditional_format, "▥")
+        add_cmd(styles_group, "Format as\nTable", format_as_table, "▦")
+        add_cmd(styles_group, "Cell Styles", cell_styles, "Aa")
+
+        cells_group = add_group(home, "Cells")
+        add_cmd(cells_group, "Insert", insert_row, "＋")
+        add_cmd(cells_group, "Delete", delete_rows, "－")
+        add_cmd(cells_group, "Format", set_row_height, "↕")
+
+        editing_group = add_group(home, "Editing")
+        add_cmd(editing_group, "AutoSum", autosum, "Σ")
+        add_cmd(editing_group, "Fill", fill_down, "↓")
+        add_cmd(editing_group, "Clear", clear_selected, "×")
+        add_cmd(editing_group, "Sort & Filter", lambda: self._filter_rename_rows(table, dialog), "▽")
+        add_cmd(editing_group, "Find & Select", find_text, "⌕")
+
+        insert = add_ribbon_tab("Insert")
+        insert_group = add_group(insert, "Tables & Cells")
+        add_cmd(insert_group, "Insert Rows", insert_row, "＋")
+        add_cmd(insert_group, "Insert Columns", insert_column, "▥")
+        add_cmd(insert_group, "Add 50 Rows", lambda: self._add_rename_rows(table, 50), "▤")
+
+        draw = add_ribbon_tab("Draw")
+        draw_group = add_group(draw, "Markup")
+        add_cmd(draw_group, "Pen Colour", choose_font_colour, "✎")
+        add_cmd(draw_group, "Highlight", choose_fill_colour, "▰")
+
+        page_layout = add_ribbon_tab("Page Layout")
+        page_group = add_group(page_layout, "Cell Layout")
+        add_cmd(page_group, "Row Height", set_row_height, "↕")
+        add_cmd(page_group, "Column Width", set_column_width, "↔")
+        add_cmd(page_group, "Default Format", reset_format, "Aa")
+
+        formulas = add_ribbon_tab("Formulas")
+        formula_group = add_group(formulas, "Functions")
+        add_cmd(formula_group, "AutoSum", autosum, "Σ")
+        add_cmd(formula_group, "Insert Sum", autosum, "ƒx")
+
+        data_tab = add_ribbon_tab("Data")
         sort_group = add_group(data_tab, "Sort & Filter")
         add_cmd(sort_group, "Sort A–Z", lambda: table.sortItems(max(1, table.currentColumn()), Qt.AscendingOrder), "A↓Z")
         add_cmd(sort_group, "Sort Z–A", lambda: table.sortItems(max(1, table.currentColumn()), Qt.DescendingOrder), "Z↓A")
         add_cmd(sort_group, "Filter", lambda: self._filter_rename_rows(table, dialog), "▽")
-        add_cmd(sort_group, "Clear Filter", lambda: [
-            table.setRowHidden(row, False) for row in range(table.rowCount())
-        ], "×")
+        add_cmd(sort_group, "Clear Filter", lambda: [table.setRowHidden(row, False) for row in range(table.rowCount())], "×")
         add_cmd(sort_group, "Remove Dups", lambda: self._remove_rename_duplicates(table), "≠")
 
-        view = add_ribbon_tab("VIEW")
-        view_group = add_group(view, "View")
-        add_cmd(view_group, "Zoom +", lambda: table.setFont(QFont(
-            table.font().family(), min(24, table.font().pointSize() + 1))), "＋")
-        add_cmd(view_group, "Zoom –", lambda: table.setFont(QFont(
-            table.font().family(), max(8, table.font().pointSize() - 1))), "－")
+        review = add_ribbon_tab("Review")
+        review_group = add_group(review, "Review")
+        add_cmd(review_group, "Clear Entries", lambda: self._clear_rename_entries(table), "×")
+        add_cmd(review_group, "Find", find_text, "⌕")
+
+        view = add_ribbon_tab("View")
+        view_group = add_group(view, "Workbook Views")
+        add_cmd(view_group, "Zoom +", lambda: table.setFont(QFont(table.font().family(), min(24, table.font().pointSize() + 1))), "＋")
+        add_cmd(view_group, "Zoom –", lambda: table.setFont(QFont(table.font().family(), max(8, table.font().pointSize() - 1))), "－")
         add_cmd(view_group, "Gridlines", lambda: table.setShowGrid(not table.showGrid()), "▦")
         add_cmd(view_group, "Auto Fit", lambda: table.resizeColumnsToContents(), "↔")
-        add_cmd(view_group, "Freeze Header", lambda: (
-            table.horizontalHeader().setVisible(True),
-            table.horizontalHeader().setStretchLastSection(True)
-        ), "▤")
+        add_cmd(view_group, "Freeze Header", lambda: table.horizontalHeader().setVisible(True), "▤")
 
-        formatting = add_ribbon_tab("FORMAT")
-        size_group = add_group(formatting, "Cell Size")
-        add_cmd(size_group, "Row Height", lambda: self._set_rename_row_height(table, dialog), "↕")
-        add_cmd(size_group, "Column Width", lambda: self._set_rename_column_width(table, dialog), "↔")
-        add_cmd(size_group, "Default Format", lambda: self._reset_rename_format(table), "Aa")
+        help_tab = add_ribbon_tab("Help")
+        help_group = add_group(help_tab, "Help")
+        add_cmd(help_group, "Keyboard Help", lambda: QMessageBox.information(
+            dialog, "Keyboard shortcuts",
+            "Ctrl+C: Copy    Ctrl+X: Cut    Ctrl+V: Paste\n"
+            "Ctrl+A: Select all    Delete: Clear selected cells\n"
+            "Arrow keys: Move between cells    Enter: Confirm edit"
+        ), "?")
 
+        acrobat = add_ribbon_tab("Acrobat")
+        acrobat_group = add_group(acrobat, "PDF")
+        add_cmd(acrobat_group, "PDF Export", lambda: QMessageBox.information(
+            dialog, "PDF Export", "PDF export is not part of this temporary working sheet."
+        ), "PDF")
 
         table = RenameTableWidget(200, 4, dialog)
         table.setHorizontalHeaderLabels(
