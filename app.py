@@ -10,7 +10,7 @@ import onnxruntime as ort
 from PIL import Image, ImageOps, ImageFilter, ImageChops, ImageEnhance
 from PySide6.QtCore import QObject, Signal, QThread, QTimer, Qt, QUrl, QSettings, QPoint
 from PySide6.QtGui import QPixmap, QDesktopServices, QIcon, QFont
-from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QGridLayout, QPushButton, QLabel, QFileDialog, QLineEdit, QProgressBar, QCheckBox, QTextEdit, QGroupBox, QMessageBox, QFrame, QSizePolicy, QDialog, QSlider, QScrollArea, QToolButton, QMenu, QTableWidget, QTableWidgetItem, QHeaderView)
+from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QGridLayout, QPushButton, QLabel, QFileDialog, QLineEdit, QProgressBar, QCheckBox, QTextEdit, QGroupBox, QMessageBox, QFrame, QSizePolicy, QDialog, QSlider, QScrollArea, QToolButton, QMenu, QTableWidget, QTableWidgetItem, QHeaderView, QStyledItemDelegate)
 
 APP_NAME = "E-PIX PRO"
 RATIO = 35 / 45
@@ -627,6 +627,19 @@ class SecretSealDialog(QDialog):
         self.show()
 
 
+
+class VisibleTextDelegate(QStyledItemDelegate):
+    """Ensure table editors display entered text normally, never masked."""
+    def createEditor(self, parent, option, index):
+        editor = QLineEdit(parent)
+        editor.setEchoMode(QLineEdit.Normal)
+        editor.setInputMethodHints(Qt.ImhNone)
+        editor.setStyleSheet(
+            'background:#000000; color:#ffffff; selection-background-color:#555555; '
+            'selection-color:#ffffff; border:2px solid #ffffff; padding:5px; '
+            'font-family:"Segoe UI"; font-size:16pt; font-weight:700;'
+        )
+        return editor
 
 class RenameTableWidget(QTableWidget):
     """Spreadsheet-style temporary grid with common clipboard shortcuts."""
@@ -1248,6 +1261,9 @@ class MainWindow(QMainWindow):
         table.setTextElideMode(Qt.ElideNone)
         table.setSelectionBehavior(QTableWidget.SelectItems)
         table.setSelectionMode(QTableWidget.ExtendedSelection)
+        visible_text_delegate = VisibleTextDelegate(table)
+        for editable_column in (1, 2, 3):
+            table.setItemDelegateForColumn(editable_column, visible_text_delegate)
         table.setEditTriggers(
             QTableWidget.DoubleClicked
             | QTableWidget.SelectedClicked
