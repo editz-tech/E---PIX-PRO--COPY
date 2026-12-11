@@ -628,6 +628,57 @@ class SecretSealDialog(QDialog):
 
 
 
+class RenameTableWidget(QTableWidget):
+    """Spreadsheet-style temporary grid with common clipboard shortcuts."""
+    def keyPressEvent(self, event):
+        key = event.key()
+        ctrl = bool(event.modifiers() & Qt.ControlModifier)
+        if ctrl and key in (Qt.Key_C, Qt.Key_X):
+            ranges = self.selectedRanges()
+            if ranges:
+                area = ranges[0]
+                lines = []
+                for row in range(area.topRow(), area.bottomRow() + 1):
+                    vals = [self.item(row, col).text() if self.item(row, col) else '' for col in range(area.leftColumn(), area.rightColumn() + 1)]
+                    lines.append(chr(9).join(vals))
+                QApplication.clipboard().setText(chr(10).join(lines))
+                if key == Qt.Key_X:
+                    for row in range(area.topRow(), area.bottomRow() + 1):
+                        for col in range(area.leftColumn(), area.rightColumn() + 1):
+                            item = self.item(row, col)
+                            if item and item.flags() & Qt.ItemIsEditable: item.setText('')
+            return
+        if ctrl and key == Qt.Key_V:
+            pasted = QApplication.clipboard().text()
+            if pasted:
+                start_row, start_col = max(0, self.currentRow()), max(1, self.currentColumn())
+                for ro, line in enumerate(pasted.splitlines()):
+                    row = start_row + ro
+                    if row >= self.rowCount():
+                        self.setRowCount(row + 1)
+                        serial = QTableWidgetItem(str(row + 1))
+                        serial.setFlags(serial.flags() & ~Qt.ItemIsEditable)
+                        serial.setTextAlignment(Qt.AlignCenter)
+                        self.setItem(row, 0, serial)
+                    for co, value in enumerate(line.split(chr(9))):
+                        col = start_col + co
+                        if col >= self.columnCount(): break
+                        item = self.item(row, col)
+                        if item and item.flags() & Qt.ItemIsEditable: item.setText(value)
+            return
+        if key in (Qt.Key_Delete, Qt.Key_Backspace):
+            for index in self.selectedIndexes():
+                item = self.item(index.row(), index.column())
+                if item and item.flags() & Qt.ItemIsEditable: item.setText('')
+            return
+        if ctrl and key == Qt.Key_A:
+            self.selectAll()
+            return
+        if key in (Qt.Key_Return, Qt.Key_Enter):
+            self.setCurrentCell(min(self.currentRow() + 1, self.rowCount() - 1), max(1, self.currentColumn()))
+            return
+        super().keyPressEvent(event)
+
 class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
@@ -1188,12 +1239,13 @@ class MainWindow(QMainWindow):
         note.setStyleSheet("font-size:9pt;color:#bdbdbd;")
         layout.addWidget(note)
 
-        table = QTableWidget(200, 4, dialog)
+        table = RenameTableWidget(200, 4, dialog)
         table.setHorizontalHeaderLabels(
             ["SL", "BADGE", "PASSPORT NO.", "PHOTO NUMBER"]
         )
         table.setAlternatingRowColors(False)
         table.setShowGrid(True)
+        table.setTextElideMode(Qt.ElideNone)
         table.setSelectionBehavior(QTableWidget.SelectItems)
         table.setSelectionMode(QTableWidget.ExtendedSelection)
         table.setEditTriggers(
@@ -1202,7 +1254,7 @@ class MainWindow(QMainWindow):
             | QTableWidget.EditKeyPressed
             | QTableWidget.AnyKeyPressed
         )
-        table.verticalHeader().setVisible(True)
+        table.verticalHeader().setVisible(False)
         table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeToContents)
         table.horizontalHeader().setSectionResizeMode(1, QHeaderView.Stretch)
         table.horizontalHeader().setSectionResizeMode(2, QHeaderView.Stretch)
@@ -1216,7 +1268,10 @@ class MainWindow(QMainWindow):
                 padding:5px; font-size:14pt; font-weight:700;
             }
         """)
-        table.setFont(QFont("Segoe UI", 12, QFont.Bold))
+        table.setFont(QFont("Segoe UI", 13, QFont.DemiBold))
+        table.setWordWrap(False)
+        table.setHorizontalScrollMode(QTableWidget.ScrollPerPixel)
+        table.setVerticalScrollMode(QTableWidget.ScrollPerPixel)
 
         for row in range(200):
             serial = QTableWidgetItem(str(row + 1))
@@ -1225,7 +1280,7 @@ class MainWindow(QMainWindow):
             table.setItem(row, 0, serial)
             for col in range(1, 4):
                 entry = QTableWidgetItem("")
-                entry.setTextAlignment(Qt.AlignCenter)
+                entry.setTextAlignment(Qt.AlignLeft | Qt.AlignVCenter)
                 table.setItem(row, col, entry)
 
         layout.addWidget(table, 1)
