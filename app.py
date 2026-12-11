@@ -785,6 +785,22 @@ class MainWindow(QMainWindow):
         header.addWidget(self.logo_label)
         header.addStretch(1)
 
+        # Round RENAME shortcut beside the round sun adjustment control.
+        self.rename_button = QPushButton("✎")
+        self.rename_button.setFixedSize(58, 58)
+        self.rename_button.setCursor(Qt.PointingHandCursor)
+        self.rename_button.setToolTip("Open the temporary in-app rename workspace.")
+        self.rename_button.setStyleSheet("""
+            QPushButton {
+                background:#000000; color:#ffffff; border:2px solid #ff4b16;
+                border-radius:29px; padding:8px; font-size:24px; font-weight:700;
+            }
+            QPushButton:hover { border-color:#ff7548; background:#171717; }
+            QPushButton:pressed { background:#292929; }
+        """)
+        self.rename_button.clicked.connect(self.open_rename_register)
+        header.addWidget(self.rename_button)
+
         # Sun-only icon control opens the photo-wide light and color tools.
         self.adjust_button = QPushButton("☼")
         self.adjust_button.setCheckable(True)
@@ -875,13 +891,6 @@ class MainWindow(QMainWindow):
         actions_grid.addWidget(output_tile, 1, 0)
         actions_grid.addWidget(results_tile, 1, 1)
         actions_layout.addLayout(actions_grid)
-
-        self.rename_button = QPushButton("✎  RENAME")
-        self.rename_button.setMinimumHeight(52)
-        self.rename_button.setCursor(Qt.PointingHandCursor)
-        self.rename_button.setToolTip("Open the temporary in-app rename workspace.")
-        self.rename_button.clicked.connect(self.open_rename_register)
-        actions_layout.addWidget(self.rename_button)
 
         # Keep the selected destination internally. A folder becomes the
         # permanent launch default only when the user enables the checkbox.
