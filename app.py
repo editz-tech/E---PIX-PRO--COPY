@@ -1254,33 +1254,65 @@ class MainWindow(QMainWindow):
         layout.setContentsMargins(16, 16, 16, 16)
         layout.setSpacing(12)
 
-        # Spreadsheet-style ribbon. All commands operate on this temporary in-memory table.
+        # Office-style ribbon: compact tools arranged in labeled groups.
         ribbon = QTabWidget(dialog)
         ribbon.setDocumentMode(True)
         ribbon.setStyleSheet("""
-            QTabWidget::pane { border:1px solid #383838; background:#080808; }
-            QTabBar::tab { background:#111111; color:#ffffff; padding:8px 18px;
-                           border:1px solid #383838; margin-right:2px; }
-            QTabBar::tab:selected { background:#292929; border-bottom:2px solid #dddddd; }
+            QTabWidget::pane { border:1px solid #3a3a3a; background:#080808; }
+            QTabBar::tab { background:#151515; color:#eeeeee; padding:9px 22px;
+                           min-width:62px; border:1px solid #383838; margin-right:2px; }
+            QTabBar::tab:selected { background:#303030; color:#ffffff;
+                                    border-bottom:3px solid #eeeeee; }
         """)
         layout.addWidget(ribbon)
 
         def add_ribbon_tab(name):
             page = QWidget()
             row = QHBoxLayout(page)
-            row.setContentsMargins(8, 8, 8, 8)
-            row.setSpacing(6)
+            row.setContentsMargins(7, 5, 7, 2)
+            row.setSpacing(5)
+            row.addStretch(1)
             ribbon.addTab(page, name)
             return row
 
-        def add_cmd(row, label, callback, tip=None):
-            button = QPushButton(label)
-            button.setMinimumHeight(34)
-            button.setStyleSheet("QPushButton { padding:6px 10px; border-radius:4px; }")
-            if tip:
-                button.setToolTip(tip)
+        def add_group(row, caption):
+            frame = QFrame()
+            frame.setObjectName("RibbonGroup")
+            frame.setStyleSheet(
+                "QFrame#RibbonGroup { background:#090909; border:1px solid #292929; "
+                "border-radius:3px; }"
+            )
+            outer = QVBoxLayout(frame)
+            outer.setContentsMargins(5, 3, 5, 2)
+            outer.setSpacing(1)
+            tools = QHBoxLayout()
+            tools.setContentsMargins(0, 0, 0, 0)
+            tools.setSpacing(2)
+            outer.addLayout(tools)
+            title = QLabel(caption)
+            title.setAlignment(Qt.AlignCenter)
+            title.setStyleSheet("color:#a8a8a8; font-size:8pt; border:0;")
+            outer.addWidget(title)
+            row.insertWidget(row.count() - 1, frame)
+            return tools
+
+        def add_cmd(group, label, callback, symbol=""):
+            button = QToolButton()
+            button.setText((symbol + "\\n" if symbol else "") + label)
+            button.setToolButtonStyle(Qt.ToolButtonTextOnly)
+            button.setToolTip(label.replace("\\n", " "))
+            button.setMinimumSize(58, 48)
+            button.setCursor(Qt.PointingHandCursor)
+            button.setStyleSheet("""
+                QToolButton {
+                    background:transparent; color:#f2f2f2; border:1px solid transparent;
+                    border-radius:3px; padding:3px 5px; font-size:8pt; font-weight:600;
+                }
+                QToolButton:hover { background:#292929; border:1px solid #666666; }
+                QToolButton:pressed { background:#414141; }
+            """)
             button.clicked.connect(callback)
-            row.addWidget(button)
+            group.addWidget(button)
             return button
 
         def selected_items():
@@ -1302,70 +1334,74 @@ class MainWindow(QMainWindow):
                 item.setTextAlignment(alignment)
 
         home = add_ribbon_tab("HOME")
-        add_cmd(home, "COPY", lambda: table.keyPressEvent(
-            QKeyEvent(QKeyEvent.KeyPress, Qt.Key_C, Qt.ControlModifier)), "Copy selected cells (Ctrl+C)")
-        add_cmd(home, "CUT", lambda: table.keyPressEvent(
-            QKeyEvent(QKeyEvent.KeyPress, Qt.Key_X, Qt.ControlModifier)), "Cut selected cells (Ctrl+X)")
-        add_cmd(home, "PASTE", lambda: table.keyPressEvent(
-            QKeyEvent(QKeyEvent.KeyPress, Qt.Key_V, Qt.ControlModifier)), "Paste cells (Ctrl+V)")
-        add_cmd(home, "BOLD", lambda: edit_font(lambda font: font.setBold(not font.bold())))
-        add_cmd(home, "ITALIC", lambda: edit_font(lambda font: font.setItalic(not font.italic())))
-        add_cmd(home, "UNDERLINE", lambda: edit_font(lambda font: font.setUnderline(not font.underline())))
-        add_cmd(home, "LEFT", lambda: set_alignment(Qt.AlignLeft | Qt.AlignVCenter))
-        add_cmd(home, "CENTER", lambda: set_alignment(Qt.AlignCenter))
-        add_cmd(home, "RIGHT", lambda: set_alignment(Qt.AlignRight | Qt.AlignVCenter))
+        clipboard = add_group(home, "Clipboard")
+        add_cmd(clipboard, "Paste", lambda: table.paste_from_clipboard(), "▣")
+        add_cmd(clipboard, "Cut", lambda: table.cut_to_clipboard(), "✂")
+        add_cmd(clipboard, "Copy", lambda: table.copy_to_clipboard(), "▢")
+
+        font_group = add_group(home, "Font")
         font_size = QComboBox()
         font_size.addItems(["10", "11", "12", "13", "14", "16", "18", "20", "24"])
         font_size.setCurrentText("13")
+        font_size.setFixedWidth(58)
         font_size.setToolTip("Font size for selected cells")
         font_size.currentTextChanged.connect(
             lambda value: edit_font(lambda font: font.setPointSize(int(value)))
         )
-        home.addWidget(font_size)
+        font_group.addWidget(font_size)
+        add_cmd(font_group, "Bold", lambda: edit_font(lambda font: font.setBold(not font.bold())), "B")
+        add_cmd(font_group, "Italic", lambda: edit_font(lambda font: font.setItalic(not font.italic())), "I")
+        add_cmd(font_group, "Under", lambda: edit_font(lambda font: font.setUnderline(not font.underline())), "U")
         def choose_font_colour():
             colour = QColorDialog.getColor(Qt.white, dialog, "Choose text colour")
             if colour.isValid():
                 for item in selected_items():
                     item.setForeground(colour)
-        add_cmd(home, "FONT COLOUR", choose_font_colour)
+        add_cmd(font_group, "Colour", choose_font_colour, "A")
+
+        alignment_group = add_group(home, "Alignment")
+        add_cmd(alignment_group, "Left", lambda: set_alignment(Qt.AlignLeft | Qt.AlignVCenter), "≡")
+        add_cmd(alignment_group, "Center", lambda: set_alignment(Qt.AlignCenter), "☰")
+        add_cmd(alignment_group, "Right", lambda: set_alignment(Qt.AlignRight | Qt.AlignVCenter), "≡")
 
         insert = add_ribbon_tab("INSERT")
-        add_cmd(insert, "INSERT ROW", lambda: table.insertRow(max(0, table.currentRow())))
-        add_cmd(insert, "ADD 50 ROWS", lambda: self._add_rename_rows(table, 50))
-        add_cmd(insert, "INSERT COLUMN", lambda: table.insertColumn(max(1, table.currentColumn())))
-        add_cmd(insert, "ADD COLUMN", lambda: (
+        cells_group = add_group(insert, "Cells")
+        add_cmd(cells_group, "Insert Row", lambda: table.insertRow(max(0, table.currentRow())), "＋")
+        add_cmd(cells_group, "Add 50", lambda: self._add_rename_rows(table, 50), "▤")
+        add_cmd(cells_group, "Insert Col", lambda: table.insertColumn(max(1, table.currentColumn())), "＋")
+        add_cmd(cells_group, "Add Col", lambda: (
             table.setColumnCount(table.columnCount() + 1),
-            table.setHorizontalHeaderItem(table.columnCount() - 1,
-                QTableWidgetItem("NEW COLUMN"))
-        ))
+            table.setHorizontalHeaderItem(table.columnCount() - 1, QTableWidgetItem("NEW COLUMN"))
+        ), "▥")
 
         data_tab = add_ribbon_tab("DATA")
-        add_cmd(data_tab, "SORT A–Z", lambda: table.sortItems(
-            max(1, table.currentColumn()), Qt.AscendingOrder))
-        add_cmd(data_tab, "SORT Z–A", lambda: table.sortItems(
-            max(1, table.currentColumn()), Qt.DescendingOrder))
-        add_cmd(data_tab, "FILTER", lambda: self._filter_rename_rows(table, dialog))
-        add_cmd(data_tab, "CLEAR FILTER", lambda: [
+        sort_group = add_group(data_tab, "Sort & Filter")
+        add_cmd(sort_group, "Sort A–Z", lambda: table.sortItems(max(1, table.currentColumn()), Qt.AscendingOrder), "A↓Z")
+        add_cmd(sort_group, "Sort Z–A", lambda: table.sortItems(max(1, table.currentColumn()), Qt.DescendingOrder), "Z↓A")
+        add_cmd(sort_group, "Filter", lambda: self._filter_rename_rows(table, dialog), "▽")
+        add_cmd(sort_group, "Clear Filter", lambda: [
             table.setRowHidden(row, False) for row in range(table.rowCount())
-        ])
-        add_cmd(data_tab, "REMOVE DUPLICATES", lambda: self._remove_rename_duplicates(table))
+        ], "×")
+        add_cmd(sort_group, "Remove Dups", lambda: self._remove_rename_duplicates(table), "≠")
 
         view = add_ribbon_tab("VIEW")
-        add_cmd(view, "ZOOM +", lambda: table.setFont(QFont(
-            table.font().family(), min(24, table.font().pointSize() + 1))))
-        add_cmd(view, "ZOOM –", lambda: table.setFont(QFont(
-            table.font().family(), max(8, table.font().pointSize() - 1))))
-        add_cmd(view, "GRIDLINES", lambda: table.setShowGrid(not table.showGrid()))
-        add_cmd(view, "AUTO FIT COLUMNS", lambda: table.resizeColumnsToContents())
-        add_cmd(view, "FREEZE HEADER", lambda: (
+        view_group = add_group(view, "View")
+        add_cmd(view_group, "Zoom +", lambda: table.setFont(QFont(
+            table.font().family(), min(24, table.font().pointSize() + 1))), "＋")
+        add_cmd(view_group, "Zoom –", lambda: table.setFont(QFont(
+            table.font().family(), max(8, table.font().pointSize() - 1))), "－")
+        add_cmd(view_group, "Gridlines", lambda: table.setShowGrid(not table.showGrid()), "▦")
+        add_cmd(view_group, "Auto Fit", lambda: table.resizeColumnsToContents(), "↔")
+        add_cmd(view_group, "Freeze Header", lambda: (
             table.horizontalHeader().setVisible(True),
             table.horizontalHeader().setStretchLastSection(True)
-        ))
+        ), "▤")
 
         formatting = add_ribbon_tab("FORMAT")
-        add_cmd(formatting, "ROW HEIGHT", lambda: self._set_rename_row_height(table, dialog))
-        add_cmd(formatting, "COLUMN WIDTH", lambda: self._set_rename_column_width(table, dialog))
-        add_cmd(formatting, "DEFAULT FORMAT", lambda: self._reset_rename_format(table))
+        size_group = add_group(formatting, "Cell Size")
+        add_cmd(size_group, "Row Height", lambda: self._set_rename_row_height(table, dialog), "↕")
+        add_cmd(size_group, "Column Width", lambda: self._set_rename_column_width(table, dialog), "↔")
+        add_cmd(size_group, "Default Format", lambda: self._reset_rename_format(table), "Aa")
 
 
         table = RenameTableWidget(200, 4, dialog)
