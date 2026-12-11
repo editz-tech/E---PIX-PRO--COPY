@@ -10,7 +10,7 @@ import onnxruntime as ort
 from PIL import Image, ImageOps, ImageFilter, ImageChops, ImageEnhance
 from PySide6.QtCore import QObject, Signal, QThread, QTimer, Qt, QUrl, QSettings, QPoint
 from PySide6.QtGui import QPixmap, QDesktopServices, QIcon, QFont
-from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QGridLayout, QPushButton, QLabel, QFileDialog, QLineEdit, QProgressBar, QCheckBox, QTextEdit, QGroupBox, QMessageBox, QFrame, QSizePolicy, QDialog, QSlider, QScrollArea, QToolButton, QMenu, QTableWidget, QTableWidgetItem, QHeaderView, QStyledItemDelegate)
+from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QGridLayout, QPushButton, QLabel, QFileDialog, QLineEdit, QProgressBar, QCheckBox, QTextEdit, QGroupBox, QMessageBox, QFrame, QSizePolicy, QDialog, QSlider, QScrollArea, QToolButton, QMenu, QTabWidget, QComboBox, QColorDialog, QInputDialog, QTableWidget, QTableWidgetItem, QHeaderView, QStyledItemDelegate)
 
 APP_NAME = "E-PIX PRO"
 RATIO = 35 / 45
@@ -1254,17 +1254,115 @@ class MainWindow(QMainWindow):
         layout.setContentsMargins(16, 16, 16, 16)
         layout.setSpacing(12)
 
-        heading = QLabel("RENAME REGISTER")
-        heading.setStyleSheet("font-size:16pt;font-weight:800;color:#ffffff;")
-        layout.addWidget(heading)
+        # Spreadsheet-style ribbon. All commands operate on this temporary in-memory table.
+        ribbon = QTabWidget(dialog)
+        ribbon.setDocumentMode(True)
+        ribbon.setStyleSheet("""
+            QTabWidget::pane { border:1px solid #383838; background:#080808; }
+            QTabBar::tab { background:#111111; color:#ffffff; padding:8px 18px;
+                           border:1px solid #383838; margin-right:2px; }
+            QTabBar::tab:selected { background:#292929; border-bottom:2px solid #dddddd; }
+        """)
+        layout.addWidget(ribbon)
 
-        note = QLabel(
-            "Temporary working area only — entries exist only while this window is open. "
-            "Nothing is saved to Excel or to your computer."
+        def add_ribbon_tab(name):
+            page = QWidget()
+            row = QHBoxLayout(page)
+            row.setContentsMargins(8, 8, 8, 8)
+            row.setSpacing(6)
+            ribbon.addTab(page, name)
+            return row
+
+        def add_cmd(row, label, callback, tip=None):
+            button = QPushButton(label)
+            button.setMinimumHeight(34)
+            button.setStyleSheet("QPushButton { padding:6px 10px; border-radius:4px; }")
+            if tip:
+                button.setToolTip(tip)
+            button.clicked.connect(callback)
+            row.addWidget(button)
+            return button
+
+        def selected_items():
+            indexes = table.selectedIndexes()
+            if not indexes and table.currentIndex().isValid():
+                indexes = [table.currentIndex()]
+            return [table.item(index.row(), index.column()) for index in indexes
+                    if table.item(index.row(), index.column()) is not None
+                    and index.column() > 0]
+
+        def edit_font(change):
+            for item in selected_items():
+                font = item.font()
+                change(font)
+                item.setFont(font)
+
+        def set_alignment(alignment):
+            for item in selected_items():
+                item.setTextAlignment(alignment)
+
+        home = add_ribbon_tab("HOME")
+        add_cmd(home, "COPY", lambda: table.keyPressEvent(
+            QKeyEvent(QKeyEvent.KeyPress, Qt.Key_C, Qt.ControlModifier)), "Copy selected cells (Ctrl+C)")
+        add_cmd(home, "CUT", lambda: table.keyPressEvent(
+            QKeyEvent(QKeyEvent.KeyPress, Qt.Key_X, Qt.ControlModifier)), "Cut selected cells (Ctrl+X)")
+        add_cmd(home, "PASTE", lambda: table.keyPressEvent(
+            QKeyEvent(QKeyEvent.KeyPress, Qt.Key_V, Qt.ControlModifier)), "Paste cells (Ctrl+V)")
+        add_cmd(home, "BOLD", lambda: edit_font(lambda font: font.setBold(not font.bold())))
+        add_cmd(home, "ITALIC", lambda: edit_font(lambda font: font.setItalic(not font.italic())))
+        add_cmd(home, "UNDERLINE", lambda: edit_font(lambda font: font.setUnderline(not font.underline())))
+        add_cmd(home, "LEFT", lambda: set_alignment(Qt.AlignLeft | Qt.AlignVCenter))
+        add_cmd(home, "CENTER", lambda: set_alignment(Qt.AlignCenter))
+        add_cmd(home, "RIGHT", lambda: set_alignment(Qt.AlignRight | Qt.AlignVCenter))
+        font_size = QComboBox()
+        font_size.addItems(["10", "11", "12", "13", "14", "16", "18", "20", "24"])
+        font_size.setCurrentText("13")
+        font_size.setToolTip("Font size for selected cells")
+        font_size.currentTextChanged.connect(
+            lambda value: edit_font(lambda font: font.setPointSize(int(value)))
         )
-        note.setWordWrap(True)
-        note.setStyleSheet("font-size:9pt;color:#bdbdbd;")
-        layout.addWidget(note)
+        home.addWidget(font_size)
+        add_cmd(home, "FONT COLOUR", lambda: [
+            item.setForeground(QColorDialog.getColor(item.foreground().color(), dialog))
+            for item in selected_items()
+            if QColorDialog.getColor(item.foreground().color(), dialog).isValid()
+        ])
+
+        insert = add_ribbon_tab("INSERT")
+        add_cmd(insert, "INSERT ROW", lambda: table.insertRow(max(0, table.currentRow())))
+        add_cmd(insert, "ADD 50 ROWS", lambda: self._add_rename_rows(table, 50))
+        add_cmd(insert, "INSERT COLUMN", lambda: table.insertColumn(max(1, table.currentColumn())))
+        add_cmd(insert, "ADD COLUMN", lambda: (
+            table.setColumnCount(table.columnCount() + 1),
+            table.setHorizontalHeaderItem(table.columnCount() - 1,
+                QTableWidgetItem("NEW COLUMN"))
+        ))
+
+        data_tab = add_ribbon_tab("DATA")
+        add_cmd(data_tab, "SORT A–Z", lambda: table.sortItems(
+            max(1, table.currentColumn()), Qt.AscendingOrder))
+        add_cmd(data_tab, "SORT Z–A", lambda: table.sortItems(
+            max(1, table.currentColumn()), Qt.DescendingOrder))
+        add_cmd(data_tab, "FILTER", lambda: self._filter_rename_rows(table, dialog))
+        add_cmd(data_tab, "REMOVE DUPLICATES", lambda: self._remove_rename_duplicates(table))
+
+        view = add_ribbon_tab("VIEW")
+        add_cmd(view, "ZOOM +", lambda: table.setFont(QFont(
+            table.font().family(), min(24, table.font().pointSize() + 1))))
+        add_cmd(view, "ZOOM –", lambda: table.setFont(QFont(
+            table.font().family(), max(8, table.font().pointSize() - 1))))
+        add_cmd(view, "GRIDLINES", lambda: table.setShowGrid(not table.showGrid()))
+        add_cmd(view, "AUTO FIT COLUMNS", lambda: table.resizeColumnsToContents())
+        add_cmd(view, "FREEZE HEADER", lambda: (
+            table.horizontalHeader().setVisible(True),
+            table.horizontalHeader().setStretchLastSection(True)
+        ))
+
+        formatting = add_ribbon_tab("FORMAT")
+        add_cmd(formatting, "ROW HEIGHT", lambda: self._set_rename_row_height(table, dialog))
+        add_cmd(formatting, "COLUMN WIDTH", lambda: self._set_rename_column_width(table, dialog))
+        add_cmd(formatting, "DEFAULT FORMAT", lambda: self._reset_rename_format(table))
+
 
         table = RenameTableWidget(200, 4, dialog)
         table.setHorizontalHeaderLabels(
@@ -1334,6 +1432,59 @@ class MainWindow(QMainWindow):
         layout.addLayout(controls)
 
         dialog.exec()
+
+    def _filter_rename_rows(self, table, parent):
+        value, ok = QInputDialog.getText(parent, "Filter rows", "Show rows containing:")
+        if not ok:
+            return
+        needle = value.casefold().strip()
+        for row in range(table.rowCount()):
+            row_text = " ".join(
+                table.item(row, col).text() if table.item(row, col) else ""
+                for col in range(1, table.columnCount())
+            ).casefold()
+            table.setRowHidden(row, bool(needle) and needle not in row_text)
+
+    def _remove_rename_duplicates(self, table):
+        seen = set()
+        for row in range(table.rowCount()):
+            values = tuple(
+                table.item(row, col).text().strip().casefold()
+                if table.item(row, col) else ""
+                for col in range(1, min(table.columnCount(), 4))
+            )
+            if not any(values):
+                continue
+            if values in seen:
+                table.setRowHidden(row, True)
+            else:
+                seen.add(values)
+
+    def _set_rename_row_height(self, table, parent):
+        value, ok = QInputDialog.getInt(parent, "Row height", "Height in pixels:", table.verticalHeader().defaultSectionSize(), 18, 120)
+        if ok:
+            table.verticalHeader().setDefaultSectionSize(value)
+
+    def _set_rename_column_width(self, table, parent):
+        col = max(1, table.currentColumn())
+        value, ok = QInputDialog.getInt(parent, "Column width", "Width in pixels:", table.columnWidth(col), 40, 1200)
+        if ok:
+            table.horizontalHeader().setSectionResizeMode(col, QHeaderView.Interactive)
+            table.setColumnWidth(col, value)
+
+    def _reset_rename_format(self, table):
+        table.setFont(QFont("Segoe UI", 13, QFont.DemiBold))
+        table.verticalHeader().setDefaultSectionSize(30)
+        table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeToContents)
+        for col in range(1, table.columnCount()):
+            table.horizontalHeader().setSectionResizeMode(col, QHeaderView.Stretch)
+        for row in range(table.rowCount()):
+            table.setRowHidden(row, False)
+            for col in range(1, table.columnCount()):
+                item = table.item(row, col)
+                if item:
+                    item.setForeground(Qt.white)
+                    item.setTextAlignment(Qt.AlignLeft | Qt.AlignVCenter)
 
     def _add_rename_rows(self, table, count=50):
         """Append blank rows to the temporary in-memory rename grid."""
