@@ -629,17 +629,29 @@ class SecretSealDialog(QDialog):
 
 
 class VisibleTextDelegate(QStyledItemDelegate):
-    """Ensure table editors display entered text normally, never masked."""
+    """Use a plain, unmasked text editor with explicit live text handling."""
     def createEditor(self, parent, option, index):
         editor = QLineEdit(parent)
         editor.setEchoMode(QLineEdit.Normal)
+        editor.setInputMask("")
+        editor.setFont(QFont("Arial", 14, QFont.Normal))
         editor.setInputMethodHints(Qt.ImhNone)
         editor.setStyleSheet(
-            'background:#000000; color:#ffffff; selection-background-color:#555555; '
-            'selection-color:#ffffff; border:2px solid #ffffff; padding:5px; '
-            'font-family:"Segoe UI"; font-size:16pt; font-weight:700;'
+            "QLineEdit { background:#000000; color:#ffffff; "
+            "selection-background-color:#555555; selection-color:#ffffff; "
+            "border:2px solid #ffffff; padding:5px; "
+            "font-family:Arial; font-size:14pt; font-weight:400; }"
         )
         return editor
+
+    def setEditorData(self, editor, index):
+        editor.setEchoMode(QLineEdit.Normal)
+        editor.setInputMask("")
+        editor.setText(str(index.data(Qt.EditRole) or ""))
+        editor.setCursorPosition(len(editor.text()))
+
+    def setModelData(self, editor, model, index):
+        model.setData(index, editor.text(), Qt.EditRole)
 
 class RenameTableWidget(QTableWidget):
     """Spreadsheet-style temporary grid with common clipboard shortcuts."""
