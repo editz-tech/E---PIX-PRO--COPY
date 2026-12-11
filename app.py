@@ -1335,9 +1335,12 @@ class MainWindow(QMainWindow):
 
         home = add_ribbon_tab("HOME")
         clipboard = add_group(home, "Clipboard")
-        add_cmd(clipboard, "Paste", lambda: table.paste_from_clipboard(), "▣")
-        add_cmd(clipboard, "Cut", lambda: table.cut_to_clipboard(), "✂")
-        add_cmd(clipboard, "Copy", lambda: table.copy_to_clipboard(), "▢")
+        add_cmd(clipboard, "Paste", lambda: table.keyPressEvent(
+            QKeyEvent(QKeyEvent.KeyPress, Qt.Key_V, Qt.ControlModifier)), "▣")
+        add_cmd(clipboard, "Cut", lambda: table.keyPressEvent(
+            QKeyEvent(QKeyEvent.KeyPress, Qt.Key_X, Qt.ControlModifier)), "✂")
+        add_cmd(clipboard, "Copy", lambda: table.keyPressEvent(
+            QKeyEvent(QKeyEvent.KeyPress, Qt.Key_C, Qt.ControlModifier)), "▢")
 
         font_group = add_group(home, "Font")
         font_size = QComboBox()
