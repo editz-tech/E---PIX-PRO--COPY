@@ -1322,11 +1322,12 @@ class MainWindow(QMainWindow):
             lambda value: edit_font(lambda font: font.setPointSize(int(value)))
         )
         home.addWidget(font_size)
-        add_cmd(home, "FONT COLOUR", lambda: [
-            item.setForeground(QColorDialog.getColor(item.foreground().color(), dialog))
-            for item in selected_items()
-            if QColorDialog.getColor(item.foreground().color(), dialog).isValid()
-        ])
+        def choose_font_colour():
+            colour = QColorDialog.getColor(Qt.white, dialog, "Choose text colour")
+            if colour.isValid():
+                for item in selected_items():
+                    item.setForeground(colour)
+        add_cmd(home, "FONT COLOUR", choose_font_colour)
 
         insert = add_ribbon_tab("INSERT")
         add_cmd(insert, "INSERT ROW", lambda: table.insertRow(max(0, table.currentRow())))
@@ -1344,6 +1345,9 @@ class MainWindow(QMainWindow):
         add_cmd(data_tab, "SORT Z–A", lambda: table.sortItems(
             max(1, table.currentColumn()), Qt.DescendingOrder))
         add_cmd(data_tab, "FILTER", lambda: self._filter_rename_rows(table, dialog))
+        add_cmd(data_tab, "CLEAR FILTER", lambda: [
+            table.setRowHidden(row, False) for row in range(table.rowCount())
+        ])
         add_cmd(data_tab, "REMOVE DUPLICATES", lambda: self._remove_rename_duplicates(table))
 
         view = add_ribbon_tab("VIEW")
