@@ -1,8 +1,9 @@
 """Badge-driven passport document identification and rename workflow.
 
 Nothing in this module runs until the RENAME spreadsheet START handler calls
-run_badge_rename(). Photo Number is a 1-based position in the selected upload
-list. Source files are never modified.
+run_badge_rename(). Photo Number is the photo's filename (without its
+extension), not a position or count in the selected upload list. Source files
+are never modified.
 """
 from __future__ import annotations
 
@@ -52,6 +53,13 @@ def run_badge_rename(files, output_dir, spreadsheet_rows, progress=None):
     if any(not p.is_file() for p in paths):
         raise ValueError("One or more selected files are no longer available. Select the files again.")
 
+    # Index photos by their actual filename (without extension). The number
+    # entered in the spreadsheet must match that filename, e.g. 711 -> 711.jpg.
+    photos_by_name = {}
+    for path in paths:
+        key = path.stem.strip().casefold()
+        photos_by_name.setdefault(key, []).append(path)
+
     rows = []
     seen_badges, seen_passports, seen_photo_numbers = set(), set(), set()
     for line, raw in enumerate(spreadsheet_rows, 1):
@@ -64,22 +72,22 @@ def run_badge_rename(files, output_dir, spreadsheet_rows, progress=None):
         passport_key = _normal_passport(passport)
         if len(passport_key) < 6:
             raise ValueError(f"Spreadsheet row {line}: Passport Number is too short or invalid.")
-        try:
-            photo_index = int(photo_number)
-        except (TypeError, ValueError):
-            raise ValueError(f"Spreadsheet row {line}: Photo Number must be a whole number in the uploaded list.")
-        if str(photo_index) != str(photo_number).strip() or photo_index < 1 or photo_index > len(paths):
-            raise ValueError(f"Spreadsheet row {line}: Photo Number {photo_number} is outside the uploaded list (1-{len(paths)}).")
+        photo_key = photo_number.casefold()
+        matches = photos_by_name.get(photo_key, [])
+        if not matches:
+            raise ValueError(f"Spreadsheet row {line}: photograph named '{photo_number}' was not found. Make sure a selected photo file is named '{photo_number}' (for example, {photo_number}.jpg).")
+        if len(matches) > 1:
+            raise ValueError(f"Spreadsheet row {line}: more than one selected file has the photo name '{photo_number}'. Keep only one matching photograph.")
         if badge.casefold() in seen_badges:
             raise ValueError(f"Spreadsheet row {line}: duplicate Badge Number {badge}.")
         if passport_key in seen_passports:
             raise ValueError(f"Spreadsheet row {line}: duplicate Passport Number {passport}.")
-        if photo_index in seen_photo_numbers:
-            raise ValueError(f"Spreadsheet row {line}: photo number {photo_index} is assigned more than once.")
+        if photo_key in seen_photo_numbers:
+            raise ValueError(f"Spreadsheet row {line}: photo name '{photo_number}' is assigned more than once.")
         seen_badges.add(badge.casefold())
         seen_passports.add(passport_key)
-        seen_photo_numbers.add(photo_index)
-        rows.append({"badge": badge, "passport": passport_key, "photo_index": photo_index, "docs": {}})
+        seen_photo_numbers.add(photo_key)
+        rows.append({"badge": badge, "passport": passport_key, "photo_name": photo_key, "photo_path": matches[0], "docs": {}})
 
     if not rows:
         raise ValueError("Enter at least one complete spreadsheet row before pressing START.")
@@ -93,7 +101,7 @@ def run_badge_rename(files, output_dir, spreadsheet_rows, progress=None):
         raise FileExistsError("Output file(s) already exist; nothing was processed or overwritten: "
                               + ", ".join(existing[:12]))
 
-    photo_paths = {row["photo_index"]: paths[row["photo_index"] - 1] for row in rows}
+    photo_paths = {row["photo_name"]: row["photo_path"] for row in rows}
     photo_path_set = {p.resolve() for p in photo_paths.values()}
     passport_to_row = {row["passport"]: row for row in rows}
     review, errors = [], []
@@ -121,7 +129,7 @@ def run_badge_rename(files, output_dir, spreadsheet_rows, progress=None):
             progress(index, max(1, total), source.name)
 
     for row in rows:
-        photo_path = photo_paths[row["photo_index"]]
+        photo_path = row["photo_path"]
         try:
             with Image.open(photo_path) as opened:
                 row["docs"]["photo"] = (photo_path, ImageOps.exif_transpose(opened).convert("RGB").copy())
