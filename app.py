@@ -1536,29 +1536,46 @@ class MainWindow(QMainWindow):
 
         def choose_font_colour():
             targets = selected_items()
+            if not targets and table.currentIndex().isValid() and table.currentColumn() > 0:
+                item = table.item(table.currentRow(), table.currentColumn())
+                targets = [item] if item is not None else []
             if not targets:
-                QMessageBox.information(dialog, "Font Colour", "Select one or more cells first.")
+                QMessageBox.information(dialog, "Font Colour", "Select one or more editable cells first.")
                 return
             initial = targets[0].foreground().color()
-            colour = QColorDialog.getColor(initial if initial.isValid() else QColor("#ffffff"), dialog, "Font Colour")
+            colour = QColorDialog.getColor(
+                initial if initial.isValid() else QColor("#ffffff"),
+                dialog, "Font Colour"
+            )
             if colour.isValid():
                 table.setUpdatesEnabled(False)
                 for item in targets:
                     item.setForeground(colour)
+                # Clear the selection overlay so the chosen text colour is visible
+                # immediately rather than being masked by Qt's selected-text palette.
+                table.clearSelection()
                 table.setUpdatesEnabled(True)
                 table.viewport().update()
 
         def choose_fill_colour():
             targets = selected_items()
+            if not targets and table.currentIndex().isValid() and table.currentColumn() > 0:
+                item = table.item(table.currentRow(), table.currentColumn())
+                targets = [item] if item is not None else []
             if not targets:
-                QMessageBox.information(dialog, "Fill Colour", "Select one or more cells first.")
+                QMessageBox.information(dialog, "Fill Colour", "Select one or more editable cells first.")
                 return
             initial = targets[0].background().color()
-            colour = QColorDialog.getColor(initial if initial.isValid() else QColor("#000000"), dialog, "Fill Colour")
+            colour = QColorDialog.getColor(
+                initial if initial.isValid() else QColor("#000000"),
+                dialog, "Fill Colour"
+            )
             if colour.isValid():
                 table.setUpdatesEnabled(False)
                 for item in targets:
                     item.setBackground(colour)
+                # Clear selection so the real cell fill is shown immediately.
+                table.clearSelection()
                 table.setUpdatesEnabled(True)
                 table.viewport().update()
 
@@ -1837,6 +1854,10 @@ class MainWindow(QMainWindow):
         ), "PDF")
 
         table = RenameTableWidget(200, 4, dialog)
+        # Avoid thousands of full-table undo snapshots and repaints while the
+        # initial 200 x 4 grid is being populated. Undo starts after setup.
+        table.setUpdatesEnabled(False)
+        table.blockSignals(True)
         table.setHorizontalHeaderLabels(
             ["SL", "BADGE", "PASSPORT NO.", "PHOTO NUMBER"]
         )
@@ -1862,8 +1883,7 @@ class MainWindow(QMainWindow):
         table.verticalHeader().setDefaultSectionSize(30)
         table.setStyleSheet(table.styleSheet() + """
             QTableWidget::item:selected {
-                background:#202020; color:#ffffff;
-                border:1px solid #484848;
+                border:1px solid #777777;
             }
             QTableWidget QLineEdit {
                 background:transparent; color:#ffffff;
@@ -1886,7 +1906,9 @@ class MainWindow(QMainWindow):
                 entry = QTableWidgetItem("")
                 entry.setTextAlignment(Qt.AlignLeft | Qt.AlignVCenter)
                 table.setItem(row, col, entry)
+        table.blockSignals(False)
         table.initialize_undo_history()
+        table.setUpdatesEnabled(True)
 
         layout.addWidget(table, 1)
 
