@@ -11,7 +11,7 @@ from PIL import Image, ImageOps, ImageFilter, ImageChops, ImageEnhance
 from rename_workflow import run_badge_rename
 from PySide6.QtCore import QObject, Signal, QThread, QTimer, Qt, QUrl, QSettings, QPoint
 from PySide6.QtGui import QKeyEvent, QPixmap, QDesktopServices, QIcon, QFont, QColor, QPainter, QPen
-from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QGridLayout, QPushButton, QLabel, QFileDialog, QLineEdit, QProgressBar, QCheckBox, QTextEdit, QGroupBox, QMessageBox, QFrame, QSizePolicy, QDialog, QSlider, QScrollArea, QToolButton, QMenu, QTabWidget, QComboBox, QColorDialog, QInputDialog, QTableWidget, QTableWidgetItem, QHeaderView, QStyledItemDelegate)
+from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QGridLayout, QPushButton, QLabel, QFileDialog, QLineEdit, QProgressBar, QCheckBox, QTextEdit, QGroupBox, QMessageBox, QFrame, QSizePolicy, QDialog, QSlider, QScrollArea, QToolButton, QMenu, QTabWidget, QComboBox, QColorDialog, QInputDialog, QTableWidget, QTableWidgetItem, QHeaderView, QStyledItemDelegate, QListWidget, QListWidgetItem)
 
 APP_NAME = "E-PIX PRO"
 RATIO = 35 / 45
@@ -870,6 +870,30 @@ class RenameTableWidget(QTableWidget):
             return
         super().keyPressEvent(event)
 
+class BadgeRenameWorker(QObject):
+    progress = Signal(int, int, str)
+    output = Signal(str, str)
+    done = Signal(dict)
+    failed = Signal(str)
+
+    def __init__(self, files, output_dir, rows):
+        super().__init__()
+        self.files = list(files)
+        self.output_dir = str(output_dir)
+        self.rows = list(rows)
+
+    def run(self):
+        try:
+            result = run_badge_rename(
+                self.files, self.output_dir, self.rows,
+                progress=lambda current, total, name: self.progress.emit(current, total, name),
+                output_callback=lambda name, path: self.output.emit(name, path)
+            )
+            self.done.emit(result)
+        except Exception as exc:
+            self.failed.emit(f"{type(exc).__name__}: {exc}")
+
+
 class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
@@ -895,6 +919,10 @@ class MainWindow(QMainWindow):
         self.is_paused = False
         self.clear_when_stopped = False
         self.processing_active = False
+        self.rename_thread = None
+        self.rename_worker = None
+        self.rename_active = False
+        self.rename_dialog = None
 
         root = QWidget()
         root.setObjectName("root")
@@ -1169,6 +1197,21 @@ class MainWindow(QMainWindow):
         log_layout.addWidget(self.log)
         page.addWidget(log_group)
 
+        results_group = QGroupBox("VIEW RESULT — RENAME OUTPUTS")
+        results_layout = QVBoxLayout(results_group)
+        self.rename_results = QListWidget()
+        self.rename_results.setMinimumHeight(90)
+        self.rename_results.setMaximumHeight(150)
+        self.rename_results.setStyleSheet(
+            "QListWidget { background:#050505; color:#ffffff; border:1px solid #555555; "
+            "border-radius:8px; padding:4px; }"
+            "QListWidget::item { padding:4px; }"
+            "QListWidget::item:selected { background:#333333; }"
+        )
+        self.rename_results.setToolTip("Each RENAME output appears here as soon as it is saved. Double-click to open it.")
+        self.rename_results.itemDoubleClicked.connect(self.open_rename_result_item)
+        results_layout.addWidget(self.rename_results)
+        page.addWidget(results_group)
 
         self.setStyleSheet("""
             QMainWindow, QWidget#root { background:#000000; color:#f5f5f5; font-family:"Segoe UI"; }
@@ -1408,7 +1451,7 @@ class MainWindow(QMainWindow):
         """Open an in-app temporary entry grid; never creates or saves a file."""
         dialog = QDialog(self)
         dialog.setWindowTitle("E-PIX PRO — RENAME")
-        dialog.setModal(True)
+        dialog.setModal(False)
         dialog.resize(1050, 650)
         dialog.setMinimumSize(760, 480)
         # Use the native Windows title bar for minimize, maximize/restore, and close.
@@ -1948,10 +1991,14 @@ class MainWindow(QMainWindow):
         start_button.clicked.connect(lambda: self._start_badge_rename(table, dialog))
         layout.addLayout(controls)
 
-        dialog.exec()
+        self.rename_dialog = dialog
+        dialog.show()
 
     def _start_badge_rename(self, table, dialog):
-        """Run the spreadsheet-driven OCR grouping and badge naming workflow."""
+        """Start document OCR/rotation/renaming on a worker thread, only on START."""
+        if self.rename_thread is not None and self.rename_thread.isRunning():
+            QMessageBox.information(dialog, "RENAME in progress", "The current RENAME batch is still running.")
+            return
         if not self.files:
             QMessageBox.warning(dialog, "No uploaded files", "Choose the document/photo files on the main dashboard first.")
             return
@@ -1967,31 +2014,94 @@ class MainWindow(QMainWindow):
                 values.append(item.text().strip() if item else "")
             if any(values):
                 rows.append(tuple(values))
+        if not rows:
+            QMessageBox.warning(dialog, "Spreadsheet is empty", "Enter at least one complete row before clicking START.")
+            return
+
+        self.rename_results.clear()
+        self.log.append("RENAME started — identifying documents and matching photo filenames…")
+        self.status.setText("RENAME is processing in the background…")
+        self.progress.setValue(0)
+        self.progress_percent.setText("0%")
+        self.processing_started = time.perf_counter()
+        self.elapsed_label.setText("00:00:00")
+        self.elapsed_timer.start()
+        self.rename_active = True
+
         start_button = dialog.findChild(QPushButton, "badgeRenameStartButton")
         if start_button:
             start_button.setEnabled(False)
-        QApplication.setOverrideCursor(Qt.WaitCursor)
-        try:
-            result = run_badge_rename(self.files, output_dir, rows)
-        except Exception as exc:
-            QMessageBox.critical(dialog, "RENAME failed", str(exc))
-            return
-        finally:
-            QApplication.restoreOverrideCursor()
-            if start_button:
-                start_button.setEnabled(True)
-        summary = [f"People in spreadsheet: {result['people']}", f"Documents saved: {len(result['saved'])}"]
+            start_button.setText("PROCESSING…")
+
+        self.rename_thread = QThread(self)
+        self.rename_worker = BadgeRenameWorker(self.files, output_dir, rows)
+        self.rename_worker.moveToThread(self.rename_thread)
+        self.rename_thread.started.connect(self.rename_worker.run)
+        self.rename_worker.progress.connect(self.on_badge_rename_progress)
+        self.rename_worker.output.connect(self.on_badge_rename_output)
+        self.rename_worker.done.connect(lambda result: self.on_badge_rename_done(result, dialog, start_button))
+        self.rename_worker.failed.connect(lambda message: self.on_badge_rename_failed(message, dialog, start_button))
+        self.rename_worker.done.connect(self.rename_thread.quit)
+        self.rename_worker.failed.connect(self.rename_thread.quit)
+        self.rename_thread.finished.connect(self.rename_worker.deleteLater)
+        self.rename_thread.finished.connect(self.rename_thread.deleteLater)
+        self.rename_thread.start()
+
+    def on_badge_rename_progress(self, current, total, filename):
+        percent = int((current / max(1, total)) * 85)
+        self.progress.setValue(percent)
+        self.progress_percent.setText(f"{percent}%")
+        self.status.setText(f"Checking document {current} of {total}: {filename}")
+        self.update_elapsed_time()
+        self.log.append(f"Checking: {filename}")
+
+    def on_badge_rename_output(self, filename, full_path):
+        item = QListWidgetItem(filename)
+        item.setData(Qt.UserRole, full_path)
+        self.rename_results.addItem(item)
+        self.rename_results.scrollToBottom()
+        self.log.append(f"Saved RENAME output: {filename}")
+
+    def open_rename_result_item(self, item):
+        path = item.data(Qt.UserRole)
+        if path:
+            QDesktopServices.openUrl(QUrl.fromLocalFile(str(path)))
+
+    def on_badge_rename_done(self, result, dialog, start_button):
+        self.rename_active = False
+        self.elapsed_timer.stop()
+        self.update_elapsed_time()
+        if start_button:
+            start_button.setEnabled(True)
+            start_button.setText("START")
+        self.progress.setValue(100)
+        self.progress_percent.setText("100%")
+        self.status.setText(f"RENAME completed • {len(result.get('saved', []))} outputs saved")
+        self.batch_label.setText(f"RENAME: {len(result.get('saved', []))} outputs • {result.get('review_count', 0)} for review")
+        summary = [f"People in spreadsheet: {result['people']}",
+                   f"Documents saved: {len(result['saved'])}"]
         if result["missing"]:
-            summary.append("\nMISSING REQUIRED DOCUMENTS:")
+            summary.append("\\nMISSING REQUIRED DOCUMENTS:")
             summary.extend(result["missing"])
         if result["review_count"]:
-            summary.append(f"\nManual review required: {result['review_count']} file(s)")
+            summary.append(f"\\nManual review required: {result['review_count']} file(s)")
         if result["errors"]:
-            summary.append("\nPROCESSING ERRORS:")
+            summary.append("\\nPROCESSING ERRORS:")
             summary.extend(result["errors"])
         if result["review_folder"]:
-            summary.append(f"\nReview files: {result['review_folder']}")
-        QMessageBox.information(dialog, "RENAME completed", "\n".join(summary))
+            summary.append(f"\\nReview files: {result['review_folder']}")
+        QMessageBox.information(dialog, "RENAME completed", "\\n".join(summary))
+
+    def on_badge_rename_failed(self, message, dialog, start_button):
+        self.rename_active = False
+        self.elapsed_timer.stop()
+        self.update_elapsed_time()
+        if start_button:
+            start_button.setEnabled(True)
+            start_button.setText("START")
+        self.status.setText("RENAME failed — see error message")
+        self.log.append("RENAME failed: " + message)
+        QMessageBox.critical(dialog, "RENAME failed", message)
 
     def _filter_rename_rows(self, table, parent):
         value, ok = QInputDialog.getText(parent, "Filter rows", "Show rows containing:")
