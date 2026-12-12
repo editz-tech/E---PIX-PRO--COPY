@@ -970,7 +970,7 @@ class MainWindow(QMainWindow):
         rename_button_label.setGeometry(0, 1, 58, 56)
         rename_button_label.setStyleSheet("color:#ffffff;background:transparent;border:0;")
         rename_button_label.setAttribute(Qt.WA_TransparentForMouseEvents, True)
-        self.rename_button.clicked.connect(self.open_rename_register)
+        self.rename_button.clicked.connect(lambda checked=False: self._launch_rename_workspace())
         header.addWidget(self.rename_button)
 
         # Sun-only icon control opens the photo-wide light and color tools.
@@ -1386,6 +1386,22 @@ class MainWindow(QMainWindow):
         self.stop_button.setEnabled(False)
         self.is_paused = False
         self.clear_when_stopped = False
+
+    def _launch_rename_workspace(self):
+        """Launch the temporary rename workspace and show any startup error."""
+        try:
+            self.open_rename_register()
+        except Exception as exc:
+            import traceback
+            details = traceback.format_exc()
+            QMessageBox.critical(
+                self,
+                "RENAME could not open",
+                "The RENAME workspace encountered an error while opening.\n\n"
+                f"{type(exc).__name__}: {exc}\n\n"
+                "Please send this message to support so the exact cause can be fixed."
+            )
+            print(details)
 
     def open_rename_register(self):
         """Open an in-app temporary entry grid; never creates or saves a file."""
