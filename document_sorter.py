@@ -1,0 +1,191 @@
+"""Offline passport-document sorting for E-PIX PRO.
+
+The sorter never edits source files. It OCRs copies in memory, rotates images
+for readable OCR, groups only by confidently extracted passport number, and
+sends uncertain pages to a review folder.
+"""
+from __future__ import annotations
+
+import re
+import shutil
+import subprocess
+import tempfile
+from collections import defaultdict
+from pathlib import Path
+
+from PIL import Image, ImageOps
+
+IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".bmp", ".webp", ".tif", ".tiff"}
+DOC_ORDER = ("passport_front", "passport_back", "visa", "photo", "entry_seal")
+DOC_LABELS = {
+    "passport_front": "Passport_Front",
+    "passport_back": "Passport_Back",
+    "visa": "Visa",
+    "photo": "Photo",
+    "entry_seal": "Entry_Seal",
+}
+REQUIRED = ("passport_front", "passport_back", "visa", "photo")
+PASSPORT_RE = re.compile(r"^[A-Z0-9<]{7,10}$")
+
+
+def _tesseract_executable():
+    import sys
+    base = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
+    candidates = [
+        base / "tesseract" / "tesseract.exe",
+        base / "vendor" / "tesseract" / "tesseract.exe",
+        Path(shutil.which("tesseract") or ""),
+        Path(r"C:\Program Files\Tesseract-OCR\tesseract.exe"),
+    ]
+    for candidate in candidates:
+        if str(candidate) and candidate.is_file():
+            return str(candidate)
+    raise RuntimeError("Offline OCR engine is missing. Rebuild E-PIX PRO with bundled Tesseract.")
+
+
+def _ocr(image, executable):
+    import pytesseract
+    pytesseract.pytesseract.tesseract_cmd = executable
+    return pytesseract.image_to_string(image, lang="eng", config="--oem 1 --psm 6")
+
+
+def _mrz_passport_number(text):
+    # TD3 passport MRZ: document number occupies positions 1..9 on line 2.
+    for line in text.upper().splitlines():
+        line = re.sub(r"[^A-Z0-9<]", "", line)
+        if len(line) >= 28 and line.startswith(("P<", "P")):
+            continue
+        if len(line) >= 28 and re.match(r"^[A-Z0-9<]{9}[0-9<][A-Z]{3}", line):
+            number = line[:9].replace("<", "")
+            if len(number) >= 6 and number.isalnum():
+                return number
+    # Some OCR output merges both MRZ rows; scan long tokens.
+    compact = re.sub(r"[^A-Z0-9<\n]", "", text.upper())
+    for line in compact.splitlines():
+        if len(line) >= 28 and re.match(r"^[A-Z0-9<]{9}[0-9<][A-Z]{3}", line):
+            number = line[:9].replace("<", "")
+            if len(number) >= 6 and number.isalnum():
+                return number
+    return None
+
+
+def _label_document(text, image):
+    upper = re.sub(r"\s+", " ", text.upper())
+    has_mrz = any(len(re.sub(r"[^A-Z0-9<]", "", line)) >= 28 and "<" in line
+                  for line in text.upper().splitlines())
+    if has_mrz or ("PASSPORT" in upper and ("DATE OF ISSUE" in upper or "DATE OF EXPIRY" in upper)):
+        # MRZ is a strong front-page signal. Back pages are only labelled when
+        # their wording is explicit; otherwise require manual review.
+        if has_mrz or "REPUBLIC" in upper or "NATIONALITY" in upper or "SURNAME" in upper:
+            return "passport_front"
+    if "PASSPORT" in upper and any(k in upper for k in ("SIGNATURE", "OBSERVATIONS", "ENDORSEMENTS", "BEARER")):
+        return "passport_back"
+    if any(k in upper for k in ("VISA", "ENTRY PERMIT", "RESIDENCE PERMIT", "PERMIT NO")):
+        return "visa"
+    if any(k in upper for k in ("ENTRY", "ARRIVAL", "DEPARTURE", "IMMIGRATION", "ADMITTED")) and any(
+        k in upper for k in ("DATE", "PORT", "OFFICER", "IMMIGRATION")
+    ):
+        return "entry_seal"
+    # Photo detection is deliberately conservative: a face alone is not enough
+    # to group a person. Passport number is taken from the other pages.
+    try:
+        import cv2
+        import numpy as np
+        gray = cv2.cvtColor(np.asarray(image.convert("RGB")), cv2.COLOR_RGB2GRAY)
+        cascade = cv2.CascadeClassifier(cv2.data.haarcascades + "haarcascade_frontalface_default.xml")
+        faces = cascade.detectMultiScale(gray, scaleFactor=1.1, minNeighbors=5, minSize=(45, 45))
+        if len(faces) == 1 and len(upper.strip()) < 80:
+            return "photo"
+    except Exception:
+        pass
+    return None
+
+
+def _analyse(path, executable):
+    with Image.open(path) as opened:
+        original = ImageOps.exif_transpose(opened).convert("RGB")
+    best = None
+    # Try all quarter-turns; choose the OCR orientation with the most useful text.
+    for angle in (0, 90, 180, 270):
+        candidate = original.rotate(angle, expand=True) if angle else original
+        text = _ocr(candidate, executable)
+        score = len(text.strip()) + (120 if _mrz_passport_number(text) else 0)
+        if best is None or score > best[0]:
+            best = (score, candidate.copy(), text)
+    _, oriented, text = best
+    passport = _mrz_passport_number(text)
+    if not passport:
+        # Plain-text fallback is accepted only when OCR explicitly labels it.
+        match = re.search(r"(?:PASSPORT\s*(?:NO|NUMBER)?|DOCUMENT\s*NO)\s*[:#-]?\s*([A-Z0-9]{6,12})", text.upper())
+        if match:
+            passport = match.group(1)
+    if passport and not PASSPORT_RE.fullmatch(passport):
+        passport = None
+    kind = _label_document(text, oriented)
+    return oriented, passport, kind, text
+
+
+def sort_documents(files, output_dir, progress=None):
+    """Sort selected image files; returns summary dict. Original files are untouched."""
+    executable = _tesseract_executable()
+    output = Path(output_dir).expanduser().resolve()
+    output.mkdir(parents=True, exist_ok=True)
+    review = output / "REVIEW_REQUIRED"
+    groups = defaultdict(dict)
+    uncertain = []
+    errors = []
+    sources = [Path(p) for p in files if Path(p).suffix.lower() in IMAGE_EXTENSIONS]
+    total = len(sources)
+
+    for index, source in enumerate(sources, 1):
+        try:
+            oriented, passport, kind, text = _analyse(source, executable)
+            if not passport or not kind:
+                uncertain.append((source, oriented, passport, kind, "Passport number or document type could not be identified confidently"))
+            elif kind in groups[passport]:
+                uncertain.append((source, oriented, passport, kind, "Duplicate document type for this passport number"))
+            else:
+                groups[passport][kind] = (source, oriented)
+        except Exception as exc:
+            errors.append((source, str(exc)))
+        if progress:
+            progress(index, total, source.name)
+
+    saved = 0
+    missing = []
+    used_names = set()
+    for passport, docs in sorted(groups.items()):
+        for order, kind in enumerate(DOC_ORDER, 1):
+            if kind not in docs:
+                if kind in REQUIRED:
+                    missing.append(f"{passport}: missing {DOC_LABELS[kind].replace('_', ' ')}")
+                continue
+            source, image = docs[kind]
+            name = f"{passport}_{order:02d}_{DOC_LABELS[kind]}.jpg"
+            if name.casefold() in used_names or (output / name).exists():
+                errors.append((source, f"Output already exists: {name}; no file overwritten"))
+                continue
+            image.save(output / name, "JPEG", quality=95, optimize=True)
+            used_names.add(name.casefold())
+            saved += 1
+
+    if uncertain or errors:
+        review.mkdir(parents=True, exist_ok=True)
+    for index, (source, image, passport, kind, reason) in enumerate(uncertain, 1):
+        safe = re.sub(r"[^A-Za-z0-9._-]+", "_", source.stem)[:60]
+        destination = review / f"REVIEW_{index:03d}_{safe}.jpg"
+        image.save(destination, "JPEG", quality=92)
+    if uncertain:
+        report = ["MANUAL REVIEW REQUIRED", ""]
+        report += [f"{p.name}: {reason}; passport={passport or 'unknown'}; type={kind or 'unknown'}" for p, _, passport, kind, reason in uncertain]
+        (review / "review_report.txt").write_text("\n".join(report), encoding="utf-8")
+    if errors:
+        with (review / "processing_errors.txt").open("w", encoding="utf-8") as stream:
+            for source, reason in errors:
+                stream.write(f"{source.name}: {reason}\n")
+
+    return {
+        "processed": total, "groups": len(groups), "saved": saved,
+        "missing": missing, "review": len(uncertain), "errors": len(errors),
+        "review_folder": str(review) if uncertain or errors else "",
+    }
