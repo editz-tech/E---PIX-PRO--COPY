@@ -35,7 +35,7 @@ def _normal_passport(value: str) -> str:
     return re.sub(r"[^A-Z0-9]", "", value.upper())
 
 
-def run_badge_rename(files, output_dir, spreadsheet_rows, progress=None):
+def run_badge_rename(files, output_dir, spreadsheet_rows, progress=None, output_callback=None):
     """Run OCR, grouping, rotation and badge naming only when explicitly called by START."""
     from document_sorter import _analyse
     from rename_workflow import _tesseract_executable
@@ -43,6 +43,7 @@ def run_badge_rename(files, output_dir, spreadsheet_rows, progress=None):
     if not str(output_dir or "").strip():
         raise ValueError("Choose an Output Folder on the main dashboard.")
     output = Path(output_dir).expanduser().resolve()
+    output.mkdir(parents=True, exist_ok=True)
     paths = [Path(p) for p in files]
     unsupported = [p.name for p in paths if p.suffix.lower() not in IMAGE_EXTENSIONS]
     paths = [p for p in paths if p.suffix.lower() in IMAGE_EXTENSIONS]
@@ -151,6 +152,8 @@ def run_badge_rename(files, output_dir, spreadsheet_rows, progress=None):
             try:
                 image.convert("RGB").save(destination, "JPEG", quality=95, optimize=True)
                 saved.append(filename)
+                if output_callback:
+                    output_callback(filename, str(destination))
             except Exception as exc:
                 errors.append(f"{source.name}: could not save {filename}: {exc}")
 
