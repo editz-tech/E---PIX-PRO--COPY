@@ -10,7 +10,7 @@ import onnxruntime as ort
 from PIL import Image, ImageOps, ImageFilter, ImageChops, ImageEnhance
 from PySide6.QtCore import QObject, Signal, QThread, QTimer, Qt, QUrl, QSettings, QPoint
 from PySide6.QtGui import QKeyEvent, QPixmap, QDesktopServices, QIcon, QFont, QColor, QPainter, QPen
-from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QGridLayout, QPushButton, QLabel, QFileDialog, QLineEdit, QProgressBar, QCheckBox, QTextEdit, QGroupBox, QMessageBox, QFrame, QSizePolicy, QDialog, QSlider, QScrollArea, QToolButton, QMenu, QTabWidget, QComboBox, QColorDialog, QInputDialog, QTableWidget, QTableWidgetItem, QHeaderView, QStyledItemDelegate)
+from document_sorter import sort_documents\nfrom PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QGridLayout, QPushButton, QLabel, QFileDialog, QLineEdit, QProgressBar, QCheckBox, QTextEdit, QGroupBox, QMessageBox, QFrame, QSizePolicy, QDialog, QSlider, QScrollArea, QToolButton, QMenu, QTabWidget, QComboBox, QColorDialog, QInputDialog, QTableWidget, QTableWidgetItem, QHeaderView, QStyledItemDelegate)
 
 APP_NAME = "E-PIX PRO"
 RATIO = 35 / 45
@@ -869,6 +869,27 @@ class RenameTableWidget(QTableWidget):
             return
         super().keyPressEvent(event)
 
+class DocumentSortThread(QThread):
+    progress = Signal(int, int, str)
+    completed = Signal(dict)
+    failed = Signal(str)
+
+    def __init__(self, files, output):
+        super().__init__()
+        self.files = list(files)
+        self.output = Path(output)
+
+    def run(self):
+        try:
+            result = sort_documents(
+                self.files, self.output,
+                progress=lambda current, total, name: self.progress.emit(current, total, name)
+            )
+            self.completed.emit(result)
+        except Exception as exc:
+            self.failed.emit(str(exc))
+
+
 class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
@@ -1155,6 +1176,13 @@ class MainWindow(QMainWindow):
         )
         self.white_bg_button.clicked.connect(self.start_white_bg_processing)
         progress_layout.addWidget(self.white_bg_button)
+        self.sort_documents_button = QPushButton("SORT DOCUMENTS")
+        self.sort_documents_button.setMinimumHeight(48)
+        self.sort_documents_button.setToolTip(
+            "Identify, group and arrange passport documents using offline OCR. Source files remain unchanged."
+        )
+        self.sort_documents_button.clicked.connect(self.start_document_sorting)
+        progress_layout.addWidget(self.sort_documents_button)
         content.addWidget(progress_card, 3)
         page.addLayout(content, 1)
 
@@ -2148,6 +2176,85 @@ class MainWindow(QMainWindow):
         self.thread.finished.connect(self.thread.deleteLater)
         self.thread.start()
 
+
+    def start_document_sorting(self):
+        if not self.files:
+            QMessageBox.warning(self, "No documents", "Choose document images first using Add Photos or Choose Folder.")
+            return
+        if self.thread is not None and self.thread.isRunning():
+            QMessageBox.information(self, "Processing", "Wait for the current task to finish before sorting documents.")
+            return
+        output = Path(self.output.text()).expanduser()
+        if not output.exists():
+            try:
+                output.mkdir(parents=True, exist_ok=True)
+            except Exception as exc:
+                QMessageBox.critical(self, "Output folder error", str(exc))
+                return
+        self.sort_documents_button.setEnabled(False)
+        self.start.setEnabled(False)
+        self.white_bg_button.setEnabled(False)
+        self.progress.setValue(0)
+        self.progress_percent.setText("0%")
+        self.log.clear()
+        self.status.setText("Starting offline document identification…")
+        self.batch_label.setText(f"Total: {len(self.files)} documents")
+        self.processing_started = time.perf_counter()
+        self.elapsed_label.setText("00:00:00")
+        self.elapsed_timer.start()
+        self.document_sort_thread = DocumentSortThread(self.files, output)
+        self.document_sort_thread.progress.connect(self.on_document_sort_progress)
+        self.document_sort_thread.completed.connect(self.on_document_sort_done)
+        self.document_sort_thread.failed.connect(self.on_document_sort_failed)
+        self.document_sort_thread.finished.connect(self.document_sort_thread.deleteLater)
+        self.document_sort_thread.start()
+
+    def on_document_sort_progress(self, current, total, filename):
+        percent = int(current * 100 / max(1, total))
+        self.progress.setValue(percent)
+        self.progress_percent.setText(f"{percent}%")
+        self.status.setText(f"Reading document {current} of {total}")
+        self.log.append(f"Scanned: {filename}")
+
+    def on_document_sort_done(self, result):
+        self.elapsed_timer.stop()
+        self.update_elapsed_time()
+        self.sort_documents_button.setEnabled(True)
+        self.start.setEnabled(True)
+        self.white_bg_button.setEnabled(True)
+        self.progress.setValue(100)
+        self.progress_percent.setText("100%")
+        self.status.setText("Document sorting finished")
+        self.batch_label.setText(
+            f"Sorted: {result['saved']} • People: {result['groups']} • Review: {result['review']}"
+        )
+        self.log.append(f"Saved {result['saved']} ordered document copies for {result['groups']} passport number(s).")
+        if result["missing"]:
+            self.log.append("MISSING REQUIRED DOCUMENTS:")
+            for item in result["missing"]:
+                self.log.append("• " + item)
+        if result["review_folder"]:
+            self.log.append("Manual review / errors: " + result["review_folder"])
+        self.log.append("Original uploaded files were not changed.")
+        details = [
+            f"Documents saved: {result['saved']}",
+            f"People grouped: {result['groups']}",
+            f"Pages needing manual review: {result['review']}",
+        ]
+        if result["missing"]:
+            details.append("\nMissing required documents:\n" + "\n".join(result["missing"]))
+        if result["review_folder"]:
+            details.append("\nReview folder:\n" + result["review_folder"])
+        QMessageBox.information(self, "Document sorting complete", "\n".join(details))
+
+    def on_document_sort_failed(self, message):
+        self.elapsed_timer.stop()
+        self.sort_documents_button.setEnabled(True)
+        self.start.setEnabled(True)
+        self.white_bg_button.setEnabled(True)
+        self.status.setText("Document sorting could not start.")
+        self.log.append("Document sorting error: " + message)
+        QMessageBox.critical(self, "Document sorting error", message)
 
     def show_secret_seal(self):
         try:
