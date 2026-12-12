@@ -1,0 +1,169 @@
+"""Badge-driven document rename workflow for E-PIX PRO.
+
+Photo Number is a 1-based position in the uploaded file list. Passport numbers
+are used to group OCR-identified documents; Badge values determine filenames.
+Source files are never modified.
+"""
+from __future__ import annotations
+
+import re
+from pathlib import Path
+
+from PIL import Image, ImageOps
+
+IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".bmp", ".webp", ".tif", ".tiff"}
+OUTPUT_SUFFIX = {
+    "passport_front": "PPT_Front",
+    "passport_back": "PPT_Back",
+    "visa": "E-Visa",
+    "photo": "Photo",
+    "entry_seal": "Stamp",
+}
+REQUIRED = ("passport_front", "passport_back", "visa", "photo")
+
+
+def _safe_badge(value: str) -> str:
+    value = value.strip()
+    if not value or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,39}", value):
+        raise ValueError(f"Invalid Badge Number: {value!r}. Use letters, numbers, _ or -.")
+    return value
+
+
+def _normal_passport(value: str) -> str:
+    return re.sub(r"[^A-Z0-9]", "", value.upper())
+
+
+def run_badge_rename(files, output_dir, spreadsheet_rows, progress=None):
+    """Process (badge, passport, photo_number) rows; photo_number is 1-based."""
+    from document_sorter import _analyse
+
+    paths = [Path(p) for p in files if Path(p).suffix.lower() in IMAGE_EXTENSIONS]
+    if not paths:
+        raise ValueError("No supported images are selected in the main dashboard.")
+    output = Path(output_dir).expanduser().resolve()
+    if not str(output):
+        raise ValueError("Choose an Output Folder on the main dashboard.")
+    output.mkdir(parents=True, exist_ok=True)
+
+    rows = []
+    seen_badges, seen_passports, seen_photo_numbers = set(), set(), set()
+    for line, raw in enumerate(spreadsheet_rows, 1):
+        badge, passport, photo_number = (str(v or "").strip() for v in raw)
+        if not (badge or passport or photo_number):
+            continue
+        if not (badge and passport and photo_number):
+            raise ValueError(f"Spreadsheet row {line}: Badge, Passport No. and Photo Number are all required.")
+        badge = _safe_badge(badge)
+        passport_key = _normal_passport(passport)
+        if len(passport_key) < 6:
+            raise ValueError(f"Spreadsheet row {line}: Passport Number is too short or invalid.")
+        try:
+            photo_index = int(photo_number)
+        except ValueError:
+            raise ValueError(f"Spreadsheet row {line}: Photo Number must be a number in the uploaded photo list.")
+        if photo_index < 1 or photo_index > len(paths):
+            raise ValueError(f"Spreadsheet row {line}: Photo Number {photo_index} is outside the uploaded list (1-{len(paths)}).")
+        if badge.casefold() in seen_badges:
+            raise ValueError(f"Spreadsheet row {line}: duplicate Badge Number {badge}.")
+        if passport_key in seen_passports:
+            raise ValueError(f"Spreadsheet row {line}: duplicate Passport Number {passport}.")
+        if photo_index in seen_photo_numbers:
+            raise ValueError(f"Spreadsheet row {line}: photo number {photo_index} is assigned more than once.")
+        seen_badges.add(badge.casefold())
+        seen_passports.add(passport_key)
+        seen_photo_numbers.add(photo_index)
+        rows.append({"badge": badge, "passport": passport_key, "photo_index": photo_index, "docs": {}})
+
+    if not rows:
+        raise ValueError("Enter at least one complete spreadsheet row before pressing START.")
+
+    photo_paths = {row["photo_index"]: paths[row["photo_index"] - 1] for row in rows}
+    photo_path_set = {p.resolve() for p in photo_paths.values()}
+    passport_to_row = {row["passport"]: row for row in rows}
+    review, errors = [], []
+    document_paths = [p for p in paths if p.resolve() not in photo_path_set]
+    total = len(document_paths)
+
+    for index, source in enumerate(document_paths, 1):
+        try:
+            oriented, passport, kind, text = _analyse(source, _tesseract_executable())
+            passport_key = _normal_passport(passport or "")
+            if not passport_key or passport_key not in passport_to_row:
+                review.append((source, oriented, f"Passport number could not be confidently matched to a spreadsheet row (OCR: {passport or 'not found'})."))
+            elif kind not in ("passport_front", "passport_back", "visa", "entry_seal"):
+                review.append((source, oriented, f"Document type could not be confidently identified (passport {passport_key})."))
+            else:
+                row = passport_to_row[passport_key]
+                if kind in row["docs"]:
+                    review.append((source, oriented, f"Duplicate {kind} for passport {passport_key}; not overwritten."))
+                else:
+                    row["docs"][kind] = (source, oriented)
+        except Exception as exc:
+            errors.append(f"{source.name}: {exc}")
+        if progress:
+            progress(index, max(1, total), source.name)
+
+    # The spreadsheet's Photo Number explicitly assigns each portrait.
+    for row in rows:
+        photo_path = photo_paths[row["photo_index"]]
+        try:
+            with Image.open(photo_path) as opened:
+                row["docs"]["photo"] = (photo_path, ImageOps.exif_transpose(opened).convert("RGB").copy())
+        except Exception as exc:
+            errors.append(f"{photo_path.name}: could not read assigned photo: {exc}")
+
+    missing = []
+    saved = []
+    for row in rows:
+        badge = row["badge"]
+        for kind in REQUIRED:
+            if kind not in row["docs"]:
+                missing.append(f"{badge} (passport {row['passport']}): missing {OUTPUT_SUFFIX[kind]}")
+        for kind in ("passport_front", "passport_back", "visa", "photo", "entry_seal"):
+            if kind not in row["docs"]:
+                continue
+            source, image = row["docs"][kind]
+            filename = f"{badge}_{OUTPUT_SUFFIX[kind]}.jpg"
+            destination = output / filename
+            if destination.exists():
+                errors.append(f"{filename}: output already exists; no file was overwritten.")
+                continue
+            try:
+                image.convert("RGB").save(destination, "JPEG", quality=95, optimize=True)
+                saved.append(filename)
+            except Exception as exc:
+                errors.append(f"{source.name}: could not save {filename}: {exc}")
+
+    review_dir = output / "REVIEW_REQUIRED"
+    if review or errors:
+        review_dir.mkdir(parents=True, exist_ok=True)
+    for number, (source, image, reason) in enumerate(review, 1):
+        safe = re.sub(r"[^A-Za-z0-9._-]+", "_", source.stem)[:60]
+        image.convert("RGB").save(review_dir / f"REVIEW_{number:03d}_{safe}.jpg", "JPEG", quality=92)
+    if review or errors:
+        lines = ["MANUAL REVIEW REQUIRED", ""]
+        lines.extend(f"{source.name}: {reason}" for source, _, reason in review)
+        lines.extend(errors)
+        (review_dir / "review_report.txt").write_text("\n".join(lines), encoding="utf-8")
+
+    return {
+        "people": len(rows), "saved": saved, "missing": missing,
+        "review_count": len(review), "errors": errors,
+        "review_folder": str(review_dir) if review or errors else "",
+    }
+
+
+def _tesseract_executable():
+    import shutil
+    import sys
+    base = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
+    candidates = (
+        base / "tesseract" / "tesseract.exe",
+        base / "vendor" / "tesseract" / "tesseract.exe",
+        Path(shutil.which("tesseract") or "tesseract"),
+        Path(r"C:\\Program Files\\Tesseract-OCR\\tesseract.exe"),
+    )
+    for candidate in candidates:
+        if candidate.is_file():
+            return str(candidate)
+    raise RuntimeError("Offline OCR engine is missing. Rebuild E-PIX PRO with bundled Tesseract.")
