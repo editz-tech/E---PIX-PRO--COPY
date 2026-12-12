@@ -2081,16 +2081,16 @@ class MainWindow(QMainWindow):
         summary = [f"People in spreadsheet: {result['people']}",
                    f"Documents saved: {len(result['saved'])}"]
         if result["missing"]:
-            summary.append("\\nMISSING REQUIRED DOCUMENTS:")
+            summary.append("\nMISSING REQUIRED DOCUMENTS:")
             summary.extend(result["missing"])
         if result["review_count"]:
-            summary.append(f"\\nManual review required: {result['review_count']} file(s)")
+            summary.append(f"\nManual review required: {result['review_count']} file(s)")
         if result["errors"]:
-            summary.append("\\nPROCESSING ERRORS:")
+            summary.append("\nPROCESSING ERRORS:")
             summary.extend(result["errors"])
         if result["review_folder"]:
-            summary.append(f"\\nReview files: {result['review_folder']}")
-        QMessageBox.information(dialog, "RENAME completed", "\\n".join(summary))
+            summary.append(f"\nReview files: {result['review_folder']}")
+        QMessageBox.information(dialog, "RENAME completed", "\n".join(summary))
 
     def on_badge_rename_failed(self, message, dialog, start_button):
         self.rename_active = False
