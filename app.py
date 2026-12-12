@@ -823,7 +823,7 @@ class RenameTableWidget(QTableWidget):
         if ctrl and key == Qt.Key_Y:
             self.redo_edit()
             return
-        if ctrl and key == Qt.Key_C:
+        if ctrl and key in (Qt.Key_C, Qt.Key_X):
             ranges = self.selectedRanges()
             if ranges:
                 area = ranges[0]
