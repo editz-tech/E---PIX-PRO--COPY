@@ -8,6 +8,7 @@ from shadow_matte import build_subject_alpha
 import numpy as np
 import onnxruntime as ort
 from PIL import Image, ImageOps, ImageFilter, ImageChops, ImageEnhance
+from rename_workflow import run_badge_rename
 from PySide6.QtCore import QObject, Signal, QThread, QTimer, Qt, QUrl, QSettings, QPoint
 from PySide6.QtGui import QKeyEvent, QPixmap, QDesktopServices, QIcon, QFont, QColor, QPainter, QPen
 from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QGridLayout, QPushButton, QLabel, QFileDialog, QLineEdit, QProgressBar, QCheckBox, QTextEdit, QGroupBox, QMessageBox, QFrame, QSizePolicy, QDialog, QSlider, QScrollArea, QToolButton, QMenu, QTabWidget, QComboBox, QColorDialog, QInputDialog, QTableWidget, QTableWidgetItem, QHeaderView, QStyledItemDelegate)
@@ -1928,6 +1929,7 @@ class MainWindow(QMainWindow):
         # Placeholder START button only. Its action will be defined later.
         start_button = QPushButton("START")
         start_button.setMinimumSize(190, 48)
+        start_button.setObjectName("badgeRenameStartButton")
         start_button.setCursor(Qt.PointingHandCursor)
         start_button.setStyleSheet("""
             QPushButton {
@@ -1943,9 +1945,53 @@ class MainWindow(QMainWindow):
             QPushButton:pressed { background:#303030; }
         """)
         controls.addWidget(start_button, 0, Qt.AlignRight)
+        start_button.clicked.connect(lambda: self._start_badge_rename(table, dialog))
         layout.addLayout(controls)
 
         dialog.exec()
+
+    def _start_badge_rename(self, table, dialog):
+        """Run the spreadsheet-driven OCR grouping and badge naming workflow."""
+        if not self.files:
+            QMessageBox.warning(dialog, "No uploaded files", "Choose the document/photo files on the main dashboard first.")
+            return
+        output_dir = self.output.text().strip()
+        if not output_dir:
+            QMessageBox.warning(dialog, "Output Folder required", "Choose an Output Folder on the main dashboard first.")
+            return
+        rows = []
+        for row in range(table.rowCount()):
+            values = []
+            for col in (1, 2, 3):
+                item = table.item(row, col)
+                values.append(item.text().strip() if item else "")
+            if any(values):
+                rows.append(tuple(values))
+        start_button = dialog.findChild(QPushButton, "badgeRenameStartButton")
+        if start_button:
+            start_button.setEnabled(False)
+        QApplication.setOverrideCursor(Qt.WaitCursor)
+        try:
+            result = run_badge_rename(self.files, output_dir, rows)
+        except Exception as exc:
+            QMessageBox.critical(dialog, "RENAME failed", str(exc))
+            return
+        finally:
+            QApplication.restoreOverrideCursor()
+            if start_button:
+                start_button.setEnabled(True)
+        summary = [f"People in spreadsheet: {result['people']}", f"Documents saved: {len(result['saved'])}"]
+        if result["missing"]:
+            summary.append("\nMISSING REQUIRED DOCUMENTS:")
+            summary.extend(result["missing"])
+        if result["review_count"]:
+            summary.append(f"\nManual review required: {result['review_count']} file(s)")
+        if result["errors"]:
+            summary.append("\nPROCESSING ERRORS:")
+            summary.extend(result["errors"])
+        if result["review_folder"]:
+            summary.append(f"\nReview files: {result['review_folder']}")
+        QMessageBox.information(dialog, "RENAME completed", "\n".join(summary))
 
     def _filter_rename_rows(self, table, parent):
         value, ok = QInputDialog.getText(parent, "Filter rows", "Show rows containing:")
