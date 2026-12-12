@@ -2039,8 +2039,8 @@ class MainWindow(QMainWindow):
         self.rename_thread.started.connect(self.rename_worker.run)
         self.rename_worker.progress.connect(self.on_badge_rename_progress)
         self.rename_worker.output.connect(self.on_badge_rename_output)
-        self.rename_worker.done.connect(lambda result: self.on_badge_rename_done(result, dialog, start_button))
-        self.rename_worker.failed.connect(lambda message: self.on_badge_rename_failed(message, dialog, start_button))
+        self.rename_worker.done.connect(self.on_badge_rename_done)
+        self.rename_worker.failed.connect(self.on_badge_rename_failed)
         self.rename_worker.done.connect(self.rename_thread.quit)
         self.rename_worker.failed.connect(self.rename_thread.quit)
         self.rename_thread.finished.connect(self.rename_worker.deleteLater)
@@ -2067,7 +2067,9 @@ class MainWindow(QMainWindow):
         if path:
             QDesktopServices.openUrl(QUrl.fromLocalFile(str(path)))
 
-    def on_badge_rename_done(self, result, dialog, start_button):
+    def on_badge_rename_done(self, result):
+        dialog = self.rename_dialog
+        start_button = dialog.findChild(QPushButton, "badgeRenameStartButton") if dialog else None
         self.rename_active = False
         self.elapsed_timer.stop()
         self.update_elapsed_time()
@@ -2092,7 +2094,9 @@ class MainWindow(QMainWindow):
             summary.append(f"\nReview files: {result['review_folder']}")
         QMessageBox.information(dialog, "RENAME completed", "\n".join(summary))
 
-    def on_badge_rename_failed(self, message, dialog, start_button):
+    def on_badge_rename_failed(self, message):
+        dialog = self.rename_dialog
+        start_button = dialog.findChild(QPushButton, "badgeRenameStartButton") if dialog else None
         self.rename_active = False
         self.elapsed_timer.stop()
         self.update_elapsed_time()
