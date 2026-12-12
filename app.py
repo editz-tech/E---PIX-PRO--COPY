@@ -1709,8 +1709,10 @@ class MainWindow(QMainWindow):
         add_cmd(clipboard, "Paste", lambda: key_action(Qt.Key_V), "▣")
         add_cmd(clipboard, "Cut", lambda: key_action(Qt.Key_X), "✂")
         add_cmd(clipboard, "Copy", lambda: key_action(Qt.Key_C), "▢")
-        add_cmd(clipboard, "Undo", table.undo_edit, "↶")
-        add_cmd(clipboard, "Redo", table.redo_edit, "↷")
+        # Resolve the table only when the ribbon button is clicked;
+        # the table is constructed later in this method.
+        add_cmd(clipboard, "Undo", lambda: table.undo_edit(), "↶")
+        add_cmd(clipboard, "Redo", lambda: table.redo_edit(), "↷")
 
         font_group = add_group(home, "Font")
         font_family = QComboBox()
