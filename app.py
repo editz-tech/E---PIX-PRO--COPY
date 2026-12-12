@@ -9,7 +9,7 @@ import numpy as np
 import onnxruntime as ort
 from PIL import Image, ImageOps, ImageFilter, ImageChops, ImageEnhance
 from PySide6.QtCore import QObject, Signal, QThread, QTimer, Qt, QUrl, QSettings, QPoint
-from PySide6.QtGui import QKeyEvent, QPixmap, QDesktopServices, QIcon, QFont, QColor
+from PySide6.QtGui import QKeyEvent, QPixmap, QDesktopServices, QIcon, QFont, QColor, QPainter, QPen
 from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QGridLayout, QPushButton, QLabel, QFileDialog, QLineEdit, QProgressBar, QCheckBox, QTextEdit, QGroupBox, QMessageBox, QFrame, QSizePolicy, QDialog, QSlider, QScrollArea, QToolButton, QMenu, QTabWidget, QComboBox, QColorDialog, QInputDialog, QTableWidget, QTableWidgetItem, QHeaderView, QStyledItemDelegate)
 
 APP_NAME = "E-PIX PRO"
@@ -656,7 +656,97 @@ class VisibleTextDelegate(QStyledItemDelegate):
         model.setData(index, editor.text(), Qt.EditRole)
 
 class RenameTableWidget(QTableWidget):
-    """Spreadsheet-style temporary grid with common clipboard shortcuts."""
+    """Temporary spreadsheet grid with clipboard shortcuts and Excel-style fill handle."""
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self._fill_drag_origin = None
+        self._fill_drag_target = None
+
+    def paintEvent(self, event):
+        super().paintEvent(event)
+        indexes = self.selectedIndexes()
+        if not indexes:
+            return
+        rows = [index.row() for index in indexes]
+        cols = [index.column() for index in indexes]
+        bottom = max(rows)
+        right = max(cols)
+        if right <= 0:
+            return
+        rect = self.visualRect(self.model().index(bottom, right))
+        if not rect.isValid():
+            return
+        painter = QPainter(self.viewport())
+        painter.setPen(QPen(QColor("#ffffff"), 1))
+        painter.setBrush(QColor("#ffffff"))
+        painter.drawRect(rect.right() - 4, rect.bottom() - 4, 6, 6)
+        painter.end()
+
+    def mousePressEvent(self, event):
+        if event.button() == Qt.LeftButton:
+            indexes = self.selectedIndexes()
+            if indexes:
+                bottom = max(index.row() for index in indexes)
+                right = max(index.column() for index in indexes)
+                if right > 0:
+                    rect = self.visualRect(self.model().index(bottom, right))
+                    handle = rect.adjusted(rect.width() - 9, rect.height() - 9, 3, 3)
+                    if handle.contains(event.position().toPoint()):
+                        self._fill_drag_origin = (bottom, right, min(index.row() for index in indexes), min(index.column() for index in indexes))
+                        self._fill_drag_target = (bottom, right)
+                        return
+        super().mousePressEvent(event)
+
+    def mouseMoveEvent(self, event):
+        if self._fill_drag_origin and (event.buttons() & Qt.LeftButton):
+            index = self.indexAt(event.position().toPoint())
+            if index.isValid() and index.column() > 0:
+                self._fill_drag_target = (index.row(), index.column())
+                self.viewport().update()
+                return
+        super().mouseMoveEvent(event)
+
+    def mouseReleaseEvent(self, event):
+        if self._fill_drag_origin and event.button() == Qt.LeftButton:
+            source_row, source_col, top_row, left_col = self._fill_drag_origin
+            target_row, target_col = self._fill_drag_target or (source_row, source_col)
+            source = self.item(source_row, source_col)
+            if source:
+                if target_col == source_col and target_row != source_row:
+                    seed_text = source.text().strip()
+                    try:
+                        seed = float(seed_text.replace(",", ""))
+                        direction = 1 if target_row > source_row else -1
+                        start = source_row + direction
+                        stop = target_row + direction
+                        for row in range(start, stop, direction):
+                            value = seed + (row - source_row)
+                            text = str(int(value)) if value.is_integer() else f"{value:g}"
+                            item = self.item(row, source_col) or QTableWidgetItem("")
+                            item.setText(text)
+                            item.setTextAlignment(Qt.AlignLeft | Qt.AlignVCenter)
+                            self.setItem(row, source_col, item)
+                    except ValueError:
+                        direction = 1 if target_row > source_row else -1
+                        for row in range(source_row + direction, target_row + direction, direction):
+                            item = self.item(row, source_col) or QTableWidgetItem("")
+                            item.setText(seed_text)
+                            self.setItem(row, source_col, item)
+                elif target_row == source_row and target_col != source_col:
+                    direction = 1 if target_col > source_col else -1
+                    for col in range(source_col + direction, target_col + direction, direction):
+                        if col > 0:
+                            item = self.item(source_row, col) or QTableWidgetItem("")
+                            item.setText(source.text())
+                            self.setItem(source_row, col, item)
+            self._fill_drag_origin = None
+            self._fill_drag_target = None
+            self.viewport().update()
+            return
+        self._fill_drag_origin = None
+        self._fill_drag_target = None
+        super().mouseReleaseEvent(event)
+
     def keyPressEvent(self, event):
         key = event.key()
         ctrl = bool(event.modifiers() & Qt.ControlModifier)
@@ -1313,10 +1403,13 @@ class MainWindow(QMainWindow):
 
         def add_cmd(group, label, callback, symbol=""):
             button = QToolButton()
-            button.setText((symbol + "\n" if symbol else "") + label)
+            # Keep the ribbon clean and legible: show only the symbol, with
+            # the full command name available on hover.
+            button.setText(symbol or "•")
             button.setToolButtonStyle(Qt.ToolButtonTextOnly)
-            button.setToolTip(label.replace("\n", " "))
-            button.setMinimumSize(43, 48)
+            button.setToolTip(label.replace("\\n", " ").replace("\n", " "))
+            button.setMinimumSize(38, 48)
+            button.setMaximumWidth(48)
             button.setCursor(Qt.PointingHandCursor)
             button.setStyleSheet("""
                 QToolButton { background:transparent; color:#f2f2f2; border:1px solid transparent;
@@ -1555,17 +1648,20 @@ class MainWindow(QMainWindow):
         add_cmd(number_group, "Add Decimal", lambda: apply_number_format("Number"), ".0↑")
         add_cmd(number_group, "Remove Decimal", lambda: apply_number_format("General"), ".0↓")
 
-        styles_group = add_group(home, "Styles")
-        add_cmd(styles_group, "Conditional\nFormatting", conditional_format, "▥")
-        add_cmd(styles_group, "Format as\nTable", format_as_table, "▦")
+        # Move the remaining command groups to their own ribbon tab so
+        # Home never overlaps or truncates controls on smaller screens.
+        more = add_ribbon_tab("More")
+        styles_group = add_group(more, "Styles")
+        add_cmd(styles_group, "Conditional Formatting", conditional_format, "▥")
+        add_cmd(styles_group, "Format as Table", format_as_table, "▦")
         add_cmd(styles_group, "Cell Styles", cell_styles, "Aa")
 
-        cells_group = add_group(home, "Cells")
+        cells_group = add_group(more, "Cells")
         add_cmd(cells_group, "Insert", insert_row, "＋")
         add_cmd(cells_group, "Delete", delete_rows, "－")
         add_cmd(cells_group, "Format", set_row_height, "↕")
 
-        editing_group = add_group(home, "Editing")
+        editing_group = add_group(more, "Editing")
         add_cmd(editing_group, "AutoSum", autosum, "Σ")
         add_cmd(editing_group, "Fill", fill_down, "↓")
         add_cmd(editing_group, "Clear", clear_selected, "×")
