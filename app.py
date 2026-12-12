@@ -661,6 +661,73 @@ class RenameTableWidget(QTableWidget):
         super().__init__(*args, **kwargs)
         self._fill_drag_origin = None
         self._fill_drag_target = None
+        self._undo_history = []
+        self._redo_history = []
+        self._last_snapshot = []
+        self.itemChanged.connect(self._record_cell_change)
+
+    def _snapshot(self):
+        state = []
+        for row in range(self.rowCount()):
+            row_state = []
+            for col in range(self.columnCount()):
+                item = self.item(row, col)
+                if item is None:
+                    row_state.append(None)
+                else:
+                    row_state.append({
+                        "text": item.text(),
+                        "font": QFont(item.font()),
+                        "foreground": QColor(item.foreground().color()),
+                        "background": QColor(item.background().color()),
+                    })
+            state.append(row_state)
+        return state
+
+    def initialize_undo_history(self):
+        self._undo_history.clear()
+        self._redo_history.clear()
+        self._last_snapshot = self._snapshot()
+
+    def _record_cell_change(self, _item):
+        if not self._last_snapshot:
+            self._last_snapshot = self._snapshot()
+            return
+        self._undo_history.append(self._last_snapshot)
+        if len(self._undo_history) > 250:
+            self._undo_history.pop(0)
+        self._redo_history.clear()
+        self._last_snapshot = self._snapshot()
+
+    def _restore_snapshot(self, state):
+        self.blockSignals(True)
+        self.setRowCount(len(state))
+        for row, row_state in enumerate(state):
+            for col, cell in enumerate(row_state):
+                if cell is None:
+                    self.takeItem(row, col)
+                    continue
+                item = self.item(row, col) or QTableWidgetItem("")
+                item.setText(cell["text"])
+                item.setFont(cell["font"])
+                item.setForeground(cell["foreground"])
+                item.setBackground(cell["background"])
+                self.setItem(row, col, item)
+        self.blockSignals(False)
+        self._last_snapshot = self._snapshot()
+        self.viewport().update()
+
+    def undo_edit(self):
+        if not self._undo_history:
+            return
+        self._redo_history.append(self._snapshot())
+        self._restore_snapshot(self._undo_history.pop())
+
+    def redo_edit(self):
+        if not self._redo_history:
+            return
+        self._undo_history.append(self._snapshot())
+        self._restore_snapshot(self._redo_history.pop())
 
     def paintEvent(self, event):
         super().paintEvent(event)
@@ -750,7 +817,13 @@ class RenameTableWidget(QTableWidget):
     def keyPressEvent(self, event):
         key = event.key()
         ctrl = bool(event.modifiers() & Qt.ControlModifier)
-        if ctrl and key in (Qt.Key_C, Qt.Key_X):
+        if ctrl and key == Qt.Key_Z:
+            self.undo_edit()
+            return
+        if ctrl and key == Qt.Key_Y:
+            self.redo_edit()
+            return
+        if ctrl and key == Qt.Key_C:
             ranges = self.selectedRanges()
             if ranges:
                 area = ranges[0]
@@ -1411,6 +1484,7 @@ class MainWindow(QMainWindow):
             button.setMinimumSize(38, 48)
             button.setMaximumWidth(48)
             button.setCursor(Qt.PointingHandCursor)
+            button.setFocusPolicy(Qt.NoFocus)
             button.setStyleSheet("""
                 QToolButton { background:transparent; color:#f2f2f2; border:1px solid transparent;
                     border-radius:3px; padding:2px 4px; font-size:8pt; font-weight:600; }
@@ -1445,16 +1519,32 @@ class MainWindow(QMainWindow):
                 item.setTextAlignment(alignment)
 
         def choose_font_colour():
-            colour = QColorDialog.getColor(Qt.white, dialog, "Font colour")
+            targets = selected_items()
+            if not targets:
+                QMessageBox.information(dialog, "Font Colour", "Select one or more cells first.")
+                return
+            initial = targets[0].foreground().color()
+            colour = QColorDialog.getColor(initial if initial.isValid() else QColor("#ffffff"), dialog, "Font Colour")
             if colour.isValid():
-                for item in selected_items():
+                table.setUpdatesEnabled(False)
+                for item in targets:
                     item.setForeground(colour)
+                table.setUpdatesEnabled(True)
+                table.viewport().update()
 
         def choose_fill_colour():
-            colour = QColorDialog.getColor(Qt.black, dialog, "Cell fill colour")
+            targets = selected_items()
+            if not targets:
+                QMessageBox.information(dialog, "Fill Colour", "Select one or more cells first.")
+                return
+            initial = targets[0].background().color()
+            colour = QColorDialog.getColor(initial if initial.isValid() else QColor("#000000"), dialog, "Fill Colour")
             if colour.isValid():
-                for item in selected_items():
+                table.setUpdatesEnabled(False)
+                for item in targets:
                     item.setBackground(colour)
+                table.setUpdatesEnabled(True)
+                table.viewport().update()
 
         def apply_number_format(kind):
             for item in selected_items():
@@ -1603,6 +1693,8 @@ class MainWindow(QMainWindow):
         add_cmd(clipboard, "Paste", lambda: key_action(Qt.Key_V), "▣")
         add_cmd(clipboard, "Cut", lambda: key_action(Qt.Key_X), "✂")
         add_cmd(clipboard, "Copy", lambda: key_action(Qt.Key_C), "▢")
+        add_cmd(clipboard, "Undo", table.undo_edit, "↶")
+        add_cmd(clipboard, "Redo", table.redo_edit, "↷")
 
         font_group = add_group(home, "Font")
         font_family = QComboBox()
@@ -1623,8 +1715,8 @@ class MainWindow(QMainWindow):
         add_cmd(font_group, "Italic", lambda: edit_font(lambda font: font.setItalic(not font.italic())), "I")
         add_cmd(font_group, "Underline", lambda: edit_font(lambda font: font.setUnderline(not font.underline())), "U")
         add_cmd(font_group, "Borders", lambda: [item.setData(Qt.UserRole, "border") for item in selected_items()], "▦")
-        add_cmd(font_group, "Fill", choose_fill_colour, "▰")
-        add_cmd(font_group, "Font Colour", choose_font_colour, "A")
+        add_cmd(font_group, "Fill Colour", choose_fill_colour, "🪣")
+        add_cmd(font_group, "Font Colour", choose_font_colour, "A̲")
 
         alignment_group = add_group(home, "Alignment")
         add_cmd(alignment_group, "Top", lambda: set_alignment(Qt.AlignTop | Qt.AlignHCenter), "↑")
@@ -1776,6 +1868,7 @@ class MainWindow(QMainWindow):
                 entry = QTableWidgetItem("")
                 entry.setTextAlignment(Qt.AlignLeft | Qt.AlignVCenter)
                 table.setItem(row, col, entry)
+        table.initialize_undo_history()
 
         layout.addWidget(table, 1)
 
