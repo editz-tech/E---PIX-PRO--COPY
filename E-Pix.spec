@@ -1,4 +1,4 @@
-from PyInstaller.utils.hooks import collect_all
+from pathlib import Path\nfrom PyInstaller.utils.hooks import collect_all
 
 datas = [
     ("models/u2net.onnx", "models"),
