@@ -140,7 +140,9 @@ def sort_documents(files, output_dir, progress=None):
     for index, source in enumerate(sources, 1):
         try:
             oriented, passport, kind, text = _analyse(source, executable)
-            if not passport or not kind:
+            if kind == "photo" and not passport:
+                unassigned_photos.append((source, oriented, passport, kind))
+            elif not passport or not kind:
                 uncertain.append((source, oriented, passport, kind, "Passport number or document type could not be identified confidently"))
             elif kind in groups[passport]:
                 uncertain.append((source, oriented, passport, kind, "Duplicate document type for this passport number"))
@@ -150,6 +152,16 @@ def sort_documents(files, output_dir, progress=None):
             errors.append((source, str(exc)))
         if progress:
             progress(index, total, source.name)
+
+    # A standalone face photo has no passport number to OCR. Associate it
+    # automatically only in the unambiguous single-person batch case.
+    if len(groups) == 1 and len(unassigned_photos) == 1:
+        only_passport = next(iter(groups))
+        if "photo" not in groups[only_passport]:
+            source, image, passport, kind = unassigned_photos.pop()
+            groups[only_passport]["photo"] = (source, image)
+    for source, image, passport, kind in unassigned_photos:
+        uncertain.append((source, image, passport, kind, "Photo cannot be safely matched to a person in a multi-person batch; manual review required"))
 
     saved = 0
     missing = []
