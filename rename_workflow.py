@@ -105,7 +105,7 @@ def run_badge_rename(files, output_dir, spreadsheet_rows, progress=None, output_
     photo_paths = {row["photo_name"]: row["photo_path"] for row in rows}
     photo_path_set = {p.resolve() for p in photo_paths.values()}
     passport_to_row = {row["passport"]: row for row in rows}
-    review, errors = [], []
+    review, errors, saved = [], [], []
     document_paths = [p for p in paths if p.resolve() not in photo_path_set]
     total = len(document_paths)
     executable = _tesseract_executable()
@@ -123,7 +123,19 @@ def run_badge_rename(files, output_dir, spreadsheet_rows, progress=None, output_
                 if kind in row["docs"]:
                     review.append((source, oriented, f"Duplicate {kind} for passport {passport_key}; not overwritten."))
                 else:
-                    row["docs"][kind] = (source, oriented)
+                    # Save a confidently matched document immediately. The
+                    # dashboard receives the output event without waiting for
+                    # OCR to finish on every remaining document.
+                    filename = f"{row['badge']}_{OUTPUT_SUFFIX[kind]}.jpg"
+                    destination = output / filename
+                    try:
+                        oriented.convert("RGB").save(destination, "JPEG", quality=95, optimize=True)
+                        row["docs"][kind] = (source, oriented)
+                        saved.append(filename)
+                        if output_callback:
+                            output_callback(filename, str(destination))
+                    except Exception as exc:
+                        errors.append(f"{source.name}: could not save {filename}: {exc}")
         except Exception as exc:
             errors.append(f"{source.name}: {exc}")
         if progress:
@@ -137,15 +149,16 @@ def run_badge_rename(files, output_dir, spreadsheet_rows, progress=None, output_
         except Exception as exc:
             errors.append(f"{photo_path.name}: could not read assigned photo: {exc}")
 
-    missing, saved = [], []
+    missing = []
     for row in rows:
         badge = row["badge"]
         for kind in REQUIRED:
             if kind not in row["docs"]:
                 missing.append(f"{badge} (passport {row['passport']}): missing {OUTPUT_SUFFIX[kind]}")
-        for kind in SAVE_ORDER:
-            if kind not in row["docs"]:
-                continue
+        # Photograph names are assigned by the spreadsheet's Photo Number;
+        # save each one after it has been matched to its exact filename.
+        kind = "photo"
+        if kind in row["docs"]:
             source, image = row["docs"][kind]
             filename = f"{badge}_{OUTPUT_SUFFIX[kind]}.jpg"
             destination = output / filename
