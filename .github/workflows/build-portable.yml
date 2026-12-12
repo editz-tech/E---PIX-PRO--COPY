@@ -23,6 +23,7 @@ on:
     branches: [main]
     paths:
       - "app.py"
+      - "document_sorter.py"
       - "assets/**"
       - "portrait_alignment.py"
       - "shadow_matte.py"
@@ -120,6 +121,10 @@ jobs:
           if ((Get-Item $modelPath).Length -lt 50000000) {
             throw "Bundled U2Net model is unexpectedly small."
           }
+          $tesseractPath = Join-Path $appPath "_internal\tesseract\tesseract.exe"
+          $trainedData = Join-Path $appPath "_internal\tesseract\tessdata\eng.traineddata"
+          if (-not (Test-Path $tesseractPath -PathType Leaf)) { throw "Bundled offline Tesseract executable is missing." }
+          if (-not (Test-Path $trainedData -PathType Leaf)) { throw "Bundled English Tesseract traineddata is missing." }
 
           @"
           E-PIX PRO portable build
