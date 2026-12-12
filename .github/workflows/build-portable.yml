@@ -6,7 +6,8 @@ on:
   pull_request:
     branches: [main]
     paths:
-      - "app.py"\n      - "document_sorter.py"
+      - "app.py"
+      - "document_sorter.py"
       - "assets/**"
       - "portrait_alignment.py"
       - "shadow_matte.py"
