@@ -78,8 +78,9 @@ def test_review_stamp_copy_also_rotates_left():
     image.putpixel((0, 0), (255, 0, 0))
     # The OCR candidate may be unrotated; review export must still obey the
     # fixed user rule for a recognized stamp page.
-    with tempfile.NamedTemporaryFile(suffix=".png") as handle:
-        image.save(handle.name)
-        result = _review_output_image(handle.name, "entry_seal", image)
+    with tempfile.TemporaryDirectory() as folder:
+        source = Path(folder) / "stamp.png"
+        image.save(source)
+        result = _review_output_image(source, "entry_seal", image)
     assert result.size == (2, 3)
     assert result.getpixel((0, 2)) == (255, 0, 0)
