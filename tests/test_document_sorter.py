@@ -25,9 +25,20 @@ def test_extract_labelled_passport_number():
 
 def test_extract_passport_number_on_following_line():
     from document_sorter import _passport_number_from_text
-    assert _passport_number_from_text("Passport Number\\nV0456247") == "V0456247"
+    assert _passport_number_from_text("Passport Number\nV0456247") == "V0456247"
 
 
 def test_unlabelled_random_number_is_not_a_passport_match():
     from document_sorter import _passport_number_from_text
     assert _passport_number_from_text("INVOICE TOTAL 12345678") is None
+
+
+
+def test_extract_passport_number_with_hash_label():
+    from document_sorter import _passport_number_from_text
+    assert _passport_number_from_text("PASSPORT # AJ231308") == "AJ231308"
+
+
+def test_extract_passport_number_with_document_no_label():
+    from document_sorter import _passport_number_from_text
+    assert _passport_number_from_text("DOCUMENT NO: AJ231308") == "AJ231308"
