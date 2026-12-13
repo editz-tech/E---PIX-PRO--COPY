@@ -38,7 +38,6 @@ def _normal_passport(value: str) -> str:
 def run_badge_rename(files, output_dir, spreadsheet_rows, progress=None, output_callback=None):
     """Run OCR, grouping, rotation and badge naming only when explicitly called by START."""
     from document_sorter import _analyse
-    from rename_workflow import _tesseract_executable
 
     if not str(output_dir or "").strip():
         raise ValueError("Choose an Output Folder on the main dashboard.")
