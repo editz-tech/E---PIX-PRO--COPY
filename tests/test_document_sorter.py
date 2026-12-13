@@ -47,19 +47,25 @@ def test_visa_classification():
     assert _label_document("UAE E-VISA ENTRY PERMIT NO PASSPORT NO R6591358", image) == "visa"
 
 
-def test_required_left_rotation_for_passport_and_stamp():
+def test_passport_front_stamp_and_back_rotate_left_exactly_once():
     from rename_workflow import _required_output_rotation
-    image = Image.new("RGB", (3, 2), "white")
-    image.putpixel((0, 0), (255, 0, 0))
-    rotated = _required_output_rotation(image, "passport_front")
-    assert rotated.size == (2, 3)
-    assert rotated.getpixel((0, 2)) == (255, 0, 0)
-    stamp = _required_output_rotation(image, "entry_seal")
-    assert stamp.size == (2, 3)
+
+    for kind in ("passport_front", "entry_seal", "passport_back"):
+        image = Image.new("RGB", (3, 2), "white")
+        image.putpixel((0, 0), (255, 0, 0))
+        result = _required_output_rotation(image, kind)
+
+        # A single 90-degree counter-clockwise turn swaps width/height
+        # and moves the original top-left pixel to the bottom-left.
+        assert result.size == (2, 3), kind
+        assert result.getpixel((0, 2)) == (255, 0, 0), kind
 
 
 def test_visa_is_not_rotated():
     from rename_workflow import _required_output_rotation
+
     image = Image.new("RGB", (3, 2), "white")
+    image.putpixel((0, 0), (255, 0, 0))
     result = _required_output_rotation(image, "visa")
     assert result.size == (3, 2)
+    assert result.getpixel((0, 0)) == (255, 0, 0)
