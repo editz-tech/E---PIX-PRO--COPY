@@ -1083,7 +1083,7 @@ class MainWindow(QMainWindow):
         results_tile = QPushButton("◉  View Result")
         results_tile.clicked.connect(self.open_output_folder)
         for tile in (add_tile, folder_tile, output_tile, results_tile):
-            tile.setMinimumHeight(76)
+            tile.setMinimumHeight(52)
             tile.setCursor(Qt.PointingHandCursor)
             tile.setStyleSheet(tile.styleSheet() + "QPushButton {font-size:11pt;font-weight:700;padding:8px;}")
         add_tile.setObjectName("primary")
@@ -1116,22 +1116,25 @@ class MainWindow(QMainWindow):
         self.preserve.setChecked(True)
         self.preserve.setEnabled(False)
         actions_grid.addWidget(self.preserve, 2, 1, alignment=Qt.AlignLeft)
+        processing_controls = QHBoxLayout()
+        processing_controls.setSpacing(8)
         self.stop_button = QPushButton("■  STOP")
-        self.stop_button.setMinimumHeight(48)
+        self.stop_button.setMinimumHeight(40)
         self.stop_button.setEnabled(False)
         self.stop_button.setToolTip(
             "Stop the batch after the photo currently being processed finishes safely."
         )
         self.stop_button.clicked.connect(self.stop_processing)
-        actions_layout.addWidget(self.stop_button)
+        processing_controls.addWidget(self.stop_button)
         self.pause_button = QPushButton("Ⅱ  PAUSE")
-        self.pause_button.setMinimumHeight(48)
+        self.pause_button.setMinimumHeight(40)
         self.pause_button.setEnabled(False)
         self.pause_button.clicked.connect(self.toggle_pause)
-        actions_layout.addWidget(self.pause_button)
+        processing_controls.addWidget(self.pause_button)
+        actions_layout.addLayout(processing_controls)
         clear_button = QPushButton("CLEAR DASHBOARD")
         clear_button.clicked.connect(self.clear_dashboard)
-        clear_button.setMinimumHeight(52)
+        clear_button.setMinimumHeight(42)
         actions_layout.addWidget(clear_button)
         content.addWidget(actions_card, 5)
 
@@ -1196,22 +1199,6 @@ class MainWindow(QMainWindow):
         self.log.setPlaceholderText("Processing messages and saved-photo results will appear here.")
         log_layout.addWidget(self.log)
         page.addWidget(log_group)
-
-        results_group = QGroupBox("VIEW RESULT — RENAME OUTPUTS")
-        results_layout = QVBoxLayout(results_group)
-        self.rename_results = QListWidget()
-        self.rename_results.setMinimumHeight(90)
-        self.rename_results.setMaximumHeight(150)
-        self.rename_results.setStyleSheet(
-            "QListWidget { background:#050505; color:#ffffff; border:1px solid #555555; "
-            "border-radius:8px; padding:4px; }"
-            "QListWidget::item { padding:4px; }"
-            "QListWidget::item:selected { background:#333333; }"
-        )
-        self.rename_results.setToolTip("Each RENAME output appears here as soon as it is saved. Double-click to open it.")
-        self.rename_results.itemDoubleClicked.connect(self.open_rename_result_item)
-        results_layout.addWidget(self.rename_results)
-        page.addWidget(results_group)
 
         self.setStyleSheet("""
             QMainWindow, QWidget#root { background:#000000; color:#f5f5f5; font-family:"Segoe UI"; }
@@ -2018,7 +2005,7 @@ class MainWindow(QMainWindow):
             QMessageBox.warning(dialog, "Spreadsheet is empty", "Enter at least one complete row before clicking START.")
             return
 
-        self.rename_results.clear()
+        self.log.append("Starting new RENAME batch…")
         self.log.append("RENAME started — identifying documents and matching photo filenames…")
         self.status.setText("RENAME is processing in the background…")
         self.progress.setValue(0)
@@ -2056,16 +2043,9 @@ class MainWindow(QMainWindow):
         self.log.append(f"Checking: {filename}")
 
     def on_badge_rename_output(self, filename, full_path):
-        item = QListWidgetItem(filename)
-        item.setData(Qt.UserRole, full_path)
-        self.rename_results.addItem(item)
-        self.rename_results.scrollToBottom()
+        # Keep the dashboard uncluttered; list every saved file in the activity
+        # feed and let the existing View Result button open the output folder.
         self.log.append(f"Saved RENAME output: {filename}")
-
-    def open_rename_result_item(self, item):
-        path = item.data(Qt.UserRole)
-        if path:
-            QDesktopServices.openUrl(QUrl.fromLocalFile(str(path)))
 
     def on_badge_rename_done(self, result):
         dialog = self.rename_dialog
