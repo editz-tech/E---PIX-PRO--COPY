@@ -1,3 +1,4 @@
+import tempfile
 from PIL import Image
 
 from document_sorter import _label_document, _mrz_passport_number, _passport_number_from_text
@@ -69,3 +70,16 @@ def test_visa_is_not_rotated():
     result = _required_output_rotation(image, "visa")
     assert result.size == (3, 2)
     assert result.getpixel((0, 0)) == (255, 0, 0)
+
+
+def test_review_stamp_copy_also_rotates_left():
+    from rename_workflow import _review_output_image
+    image = Image.new("RGB", (3, 2), "white")
+    image.putpixel((0, 0), (255, 0, 0))
+    # The OCR candidate may be unrotated; review export must still obey the
+    # fixed user rule for a recognized stamp page.
+    with tempfile.NamedTemporaryFile(suffix=".png") as handle:
+        image.save(handle.name)
+        result = _review_output_image(handle.name, "entry_seal", image)
+    assert result.size == (2, 3)
+    assert result.getpixel((0, 2)) == (255, 0, 0)
