@@ -44,9 +44,42 @@ def _tesseract_executable():
 
 
 def _ocr(image, executable):
+    """Run several offline OCR layouts on enhanced full-page and MRZ-region images."""
     import pytesseract
+    from PIL import ImageEnhance, ImageFilter
+
     pytesseract.pytesseract.tesseract_cmd = executable
-    return pytesseract.image_to_string(image, lang="eng", config="--oem 1 --psm 6")
+    rgb = image.convert("RGB")
+    gray = ImageOps.grayscale(rgb)
+    gray = ImageOps.autocontrast(gray)
+    if gray.width < 1600:
+        scale = min(2.0, 1600 / max(1, gray.width))
+        gray = gray.resize((int(gray.width * scale), int(gray.height * scale)), Image.Resampling.LANCZOS)
+    sharp = gray.filter(ImageFilter.UnsharpMask(radius=1.5, percent=170, threshold=3))
+    threshold = sharp.point(lambda px: 255 if px > 155 else 0)
+    # Passport MRZ is usually near the bottom. OCR this region independently
+    # so small MRZ characters are not lost in the full-page layout.
+    mrz_top = int(sharp.height * 0.58)
+    mrz = sharp.crop((0, mrz_top, sharp.width, sharp.height))
+    if mrz.width < 1800:
+        scale = min(2.0, 1800 / max(1, mrz.width))
+        mrz = mrz.resize((int(mrz.width * scale), int(mrz.height * scale)), Image.Resampling.LANCZOS)
+    outputs = []
+    attempts = (
+        (sharp, "--oem 1 --psm 6"),
+        (sharp, "--oem 1 --psm 11"),
+        (threshold, "--oem 1 --psm 6"),
+        (mrz, "--oem 1 --psm 6"),
+        (mrz, "--oem 1 --psm 7"),
+    )
+    seen = set()
+    for candidate, config in attempts:
+        value = pytesseract.image_to_string(candidate, lang="eng", config=config)
+        normalized = value.strip()
+        if normalized and normalized not in seen:
+            outputs.append(normalized)
+            seen.add(normalized)
+    return "\\n".join(outputs)
 
 
 def _mrz_passport_number(text):
@@ -69,15 +102,19 @@ def _mrz_passport_number(text):
     return None
 
 
-def _passport_number_from_text(text):
-    """Extract a passport number only when OCR ties it to a labelled field or MRZ."""
+def _passport_number_from_text(text, expected_numbers=()):
+    """Read a labelled passport field/MRZ, or resolve a near-read OCR value
+    against the spreadsheet's explicit passport number list.
+    Spreadsheet-assisted correction is allowed only when the page contains
+    passport/document/visa evidence; it never assigns by upload position.
+    """
     mrz = _mrz_passport_number(text)
     if mrz:
         return mrz
     normalized = text.upper()
     patterns = (
-        r"(?:PASSPORT\s*(?:NO|NUMBER)\.?|PASSPORT\s*#|DOCUMENT\s*(?:NO|NUMBER)\.?)\s*[:#-]?\s*([A-Z0-9]{6,12})",
-        r"NO\s*OF\s*PASSPORT\s*[:#-]?\s*([A-Z0-9]{6,12})",
+        r"(?:PAS+PORT\\s*(?:N[O0]|NUMBER)\\.?|PAS+PORT\\s*#|DOCUMENT\\s*(?:N[O0]|NUMBER)\\.?)\\s*[:#-]?\\s*([A-Z0-9]{6,12})",
+        r"N[O0]\\s*OF\\s*PAS+PORT\\s*[:#-]?\\s*([A-Z0-9]{6,12})",
     )
     for pattern in patterns:
         match = re.search(pattern, normalized)
@@ -87,11 +124,25 @@ def _passport_number_from_text(text):
                 return value
     lines = normalized.splitlines()
     for index, line in enumerate(lines):
-        if re.search(r"(?:PASSPORT|DOCUMENT)\s*(?:NO|NUMBER|#)", line):
+        if re.search(r"(?:PAS+PORT|DOCUMENT)\\s*(?:N[O0]|NUMBER|#)", line):
             for candidate_line in lines[index + 1:index + 3]:
                 candidate = re.sub(r"[^A-Z0-9]", "", candidate_line)
                 if 6 <= len(candidate) <= 12 and candidate.isalnum():
                     return candidate
+
+    # OCR often confuses 0/O, 1/I and similar glyphs. Compare candidate
+    # tokens with the user's spreadsheet values, but only on a page whose OCR
+    # also contains passport/document/visa wording or MRZ-like separators.
+    if expected_numbers and re.search(r"PAS+PORT|DOCUMENT|VISA|ENTRY PERMIT|<", normalized):
+        import difflib
+        tokens = re.findall(r"[A-Z0-9]{6,12}", normalized)
+        expected = [re.sub(r"[^A-Z0-9]", "", str(value).upper()) for value in expected_numbers]
+        for wanted in expected:
+            if not wanted:
+                continue
+            for token in tokens:
+                if abs(len(token) - len(wanted)) <= 1 and difflib.SequenceMatcher(None, token, wanted).ratio() >= 0.875:
+                    return wanted
     return None
 
 
@@ -127,23 +178,23 @@ def _label_document(text, image):
     return None
 
 
-def _analyse(path, executable):
+def _analyse(path, executable, expected_passports=()):
     with Image.open(path) as opened:
         original = ImageOps.exif_transpose(opened).convert("RGB")
     best = None
-    # Test every quarter-turn and choose the orientation with strongest document evidence.
+    # Try all quarter-turns. Each angle receives enhanced full-page and MRZ OCR.
     for angle in (0, 90, 180, 270):
         candidate = original.rotate(angle, expand=True) if angle else original
         text = _ocr(candidate, executable)
-        passport_candidate = _passport_number_from_text(text)
+        passport_candidate = _passport_number_from_text(text, expected_passports)
         kind_candidate = _label_document(text, candidate)
         score = len(text.strip())
         if passport_candidate:
-            score += 500
+            score += 1200
         if kind_candidate:
-            score += 300
+            score += 500
         if _mrz_passport_number(text):
-            score += 200
+            score += 700
         if best is None or score > best[0]:
             best = (score, candidate.copy(), text, passport_candidate, kind_candidate)
     _, oriented, text, passport, kind = best
