@@ -76,8 +76,8 @@ def _passport_number_from_text(text):
         return mrz
     normalized = text.upper()
     patterns = (
-        r"(?:PASSPORT\\s*(?:NO|NUMBER)\\.?|PASSPORT\\s*#|DOCUMENT\\s*(?:NO|NUMBER)\\.?)\\s*[:#-]?\\s*([A-Z0-9]{6,12})",
-        r"NO\\s*OF\\s*PASSPORT\\s*[:#-]?\\s*([A-Z0-9]{6,12})",
+        r"(?:PASSPORT\s*(?:NO|NUMBER)\\.?|PASSPORT\s*#|DOCUMENT\s*(?:NO|NUMBER)\\.?)\s*[:#-]?\s*([A-Z0-9]{6,12})",
+        r"NO\s*OF\s*PASSPORT\s*[:#-]?\s*([A-Z0-9]{6,12})",
     )
     for pattern in patterns:
         match = re.search(pattern, normalized)
@@ -87,7 +87,7 @@ def _passport_number_from_text(text):
                 return value
     lines = normalized.splitlines()
     for index, line in enumerate(lines):
-        if re.search(r"(?:PASSPORT|DOCUMENT)\\s*(?:NO|NUMBER|#)", line):
+        if re.search(r"(?:PASSPORT|DOCUMENT)\s*(?:NO|NUMBER|#)", line):
             for candidate_line in lines[index + 1:index + 3]:
                 candidate = re.sub(r"[^A-Z0-9]", "", candidate_line)
                 if 6 <= len(candidate) <= 12 and candidate.isalnum():
