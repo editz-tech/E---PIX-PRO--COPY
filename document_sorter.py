@@ -76,7 +76,7 @@ def _passport_number_from_text(text):
         return mrz
     normalized = text.upper()
     patterns = (
-        r"(?:PASSPORT\s*(?:NO|NUMBER)\\.?|PASSPORT\s*#|DOCUMENT\s*(?:NO|NUMBER)\\.?)\s*[:#-]?\s*([A-Z0-9]{6,12})",
+        r"(?:PASSPORT\s*(?:NO|NUMBER)\.?|PASSPORT\s*#|DOCUMENT\s*(?:NO|NUMBER)\.?)\s*[:#-]?\s*([A-Z0-9]{6,12})",
         r"NO\s*OF\s*PASSPORT\s*[:#-]?\s*([A-Z0-9]{6,12})",
     )
     for pattern in patterns:
