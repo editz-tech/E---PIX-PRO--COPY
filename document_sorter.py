@@ -69,6 +69,32 @@ def _mrz_passport_number(text):
     return None
 
 
+def _passport_number_from_text(text):
+    """Extract a passport number only when OCR ties it to a labelled field or MRZ."""
+    mrz = _mrz_passport_number(text)
+    if mrz:
+        return mrz
+    normalized = text.upper()
+    patterns = (
+        r"(?:PASSPORT\\s*(?:NO|NUMBER)\\.?|PASSPORT\\s*#|DOCUMENT\\s*(?:NO|NUMBER)\\.?)\\s*[:#-]?\\s*([A-Z0-9]{6,12})",
+        r"NO\\s*OF\\s*PASSPORT\\s*[:#-]?\\s*([A-Z0-9]{6,12})",
+    )
+    for pattern in patterns:
+        match = re.search(pattern, normalized)
+        if match:
+            value = re.sub(r"[^A-Z0-9]", "", match.group(1))
+            if len(value) >= 6:
+                return value
+    lines = normalized.splitlines()
+    for index, line in enumerate(lines):
+        if re.search(r"(?:PASSPORT|DOCUMENT)\\s*(?:NO|NUMBER|#)", line):
+            for candidate_line in lines[index + 1:index + 3]:
+                candidate = re.sub(r"[^A-Z0-9]", "", candidate_line)
+                if 6 <= len(candidate) <= 12 and candidate.isalnum():
+                    return candidate
+    return None
+
+
 def _label_document(text, image):
     upper = re.sub(r"\s+", " ", text.upper())
     has_mrz = any(len(re.sub(r"[^A-Z0-9<]", "", line)) >= 28 and "<" in line
@@ -105,23 +131,24 @@ def _analyse(path, executable):
     with Image.open(path) as opened:
         original = ImageOps.exif_transpose(opened).convert("RGB")
     best = None
-    # Try all quarter-turns; choose the OCR orientation with the most useful text.
+    # Test every quarter-turn and choose the orientation with strongest document evidence.
     for angle in (0, 90, 180, 270):
         candidate = original.rotate(angle, expand=True) if angle else original
         text = _ocr(candidate, executable)
-        score = len(text.strip()) + (120 if _mrz_passport_number(text) else 0)
+        passport_candidate = _passport_number_from_text(text)
+        kind_candidate = _label_document(text, candidate)
+        score = len(text.strip())
+        if passport_candidate:
+            score += 500
+        if kind_candidate:
+            score += 300
+        if _mrz_passport_number(text):
+            score += 200
         if best is None or score > best[0]:
-            best = (score, candidate.copy(), text)
-    _, oriented, text = best
-    passport = _mrz_passport_number(text)
-    if not passport:
-        # Plain-text fallback is accepted only when OCR explicitly labels it.
-        match = re.search(r"(?:PASSPORT\s*(?:NO|NUMBER)?|DOCUMENT\s*NO)\s*[:#-]?\s*([A-Z0-9]{6,12})", text.upper())
-        if match:
-            passport = match.group(1)
+            best = (score, candidate.copy(), text, passport_candidate, kind_candidate)
+    _, oriented, text, passport, kind = best
     if passport and not PASSPORT_RE.fullmatch(passport):
         passport = None
-    kind = _label_document(text, oriented)
     return oriented, passport, kind, text
 
 
