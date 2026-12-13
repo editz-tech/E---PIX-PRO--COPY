@@ -1975,11 +1975,30 @@ class MainWindow(QMainWindow):
             QPushButton:pressed { background:#303030; }
         """)
         controls.addWidget(start_button, 0, Qt.AlignRight)
-        start_button.clicked.connect(lambda: self._start_badge_rename(table, dialog))
+        start_button.clicked.connect(lambda checked=False, t=table, d=dialog: self._handle_badge_rename_start(t, d))
         layout.addLayout(controls)
 
         self.rename_dialog = dialog
         dialog.show()
+
+    def _handle_badge_rename_start(self, table, dialog):
+        """Guard the START click so startup errors are always visible to the user."""
+        try:
+            self.log.append("RENAME START button clicked.")
+            self._start_badge_rename(table, dialog)
+        except Exception as exc:
+            import traceback
+            details = traceback.format_exc()
+            self.rename_active = False
+            self.elapsed_timer.stop()
+            self.status.setText("RENAME could not start — see error message")
+            self.log.append(f"RENAME startup error: {type(exc).__name__}: {exc}")
+            QMessageBox.critical(
+                dialog, "RENAME could not start",
+                f"{type(exc).__name__}: {exc}\\n\\n"
+                "No files were processed. Please check the selected files and Output Folder."
+            )
+            print(details)
 
     def _start_badge_rename(self, table, dialog):
         """Start document OCR/rotation/renaming on a worker thread, only on START."""
