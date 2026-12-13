@@ -39,15 +39,15 @@ def _load_image(path):
 
 
 def _required_output_rotation(image, kind):
-    """Return the final saved orientation required by the RENAME rules.
+    """Apply the demonstrated final orientation to saved document images.
 
-    PIL's ROTATE_90 transpose is an exact 90-degree counter-clockwise
-    (left) rotation. Do not use the OCR-selected orientation here: OCR may
-    rotate temporary copies while searching, but the output rule is fixed.
+    The previous counter-clockwise transform was the wrong direction for
+    the user's source scans. These three pages must turn 90 degrees clockwise
+    so the passport photograph panel is at the bottom. E-Visa stays unchanged.
     """
-    rotate_left_kinds = {"passport_front", "passport_back", "entry_seal"}
-    if kind in rotate_left_kinds:
-        return image.transpose(Image.Transpose.ROTATE_90)
+    rotate_clockwise_kinds = {"passport_front", "passport_back", "entry_seal"}
+    if kind in rotate_clockwise_kinds:
+        return image.transpose(Image.Transpose.ROTATE_270)
     if kind == "visa":
         return image.copy()
     raise ValueError(f"Unknown document type for output rotation: {kind!r}")
