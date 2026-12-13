@@ -39,11 +39,18 @@ def _load_image(path):
 
 
 def _required_output_rotation(image, kind):
-    # User's demonstrated source scans for these three document types are
-    # landscape/sideways and must be turned 90 degrees left in the saved copy.
-    if kind in ("passport_front", "passport_back", "entry_seal"):
-        return image.rotate(90, expand=True)
-    return image.copy()
+    """Return the final saved orientation required by the RENAME rules.
+
+    PIL's ROTATE_90 transpose is an exact 90-degree counter-clockwise
+    (left) rotation. Do not use the OCR-selected orientation here: OCR may
+    rotate temporary copies while searching, but the output rule is fixed.
+    """
+    rotate_left_kinds = {"passport_front", "passport_back", "entry_seal"}
+    if kind in rotate_left_kinds:
+        return image.transpose(Image.Transpose.ROTATE_90)
+    if kind == "visa":
+        return image.copy()
+    raise ValueError(f"Unknown document type for output rotation: {kind!r}")
 
 
 def run_badge_rename(files, output_dir, spreadsheet_rows, progress=None, output_callback=None):
