@@ -45,3 +45,21 @@ def test_stamp_page_classification():
 def test_visa_classification():
     image = Image.new("RGB", (200, 300), "white")
     assert _label_document("UAE E-VISA ENTRY PERMIT NO PASSPORT NO R6591358", image) == "visa"
+
+
+def test_required_left_rotation_for_passport_and_stamp():
+    from rename_workflow import _required_output_rotation
+    image = Image.new("RGB", (3, 2), "white")
+    image.putpixel((0, 0), (255, 0, 0))
+    rotated = _required_output_rotation(image, "passport_front")
+    assert rotated.size == (2, 3)
+    assert rotated.getpixel((0, 2)) == (255, 0, 0)
+    stamp = _required_output_rotation(image, "entry_seal")
+    assert stamp.size == (2, 3)
+
+
+def test_visa_is_not_rotated():
+    from rename_workflow import _required_output_rotation
+    image = Image.new("RGB", (3, 2), "white")
+    result = _required_output_rotation(image, "visa")
+    assert result.size == (3, 2)
