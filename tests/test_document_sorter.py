@@ -1,4 +1,5 @@
 import tempfile
+from pathlib import Path
 from PIL import Image
 
 from document_sorter import _label_document, _mrz_passport_number, _passport_number_from_text
@@ -48,7 +49,7 @@ def test_visa_classification():
     assert _label_document("UAE E-VISA ENTRY PERMIT NO PASSPORT NO R6591358", image) == "visa"
 
 
-def test_passport_front_stamp_and_back_rotate_left_exactly_once():
+def test_passport_front_stamp_and_back_rotate_clockwise_exactly_once():
     from rename_workflow import _required_output_rotation
 
     for kind in ("passport_front", "entry_seal", "passport_back"):
@@ -56,10 +57,10 @@ def test_passport_front_stamp_and_back_rotate_left_exactly_once():
         image.putpixel((0, 0), (255, 0, 0))
         result = _required_output_rotation(image, kind)
 
-        # A single 90-degree counter-clockwise turn swaps width/height
-        # and moves the original top-left pixel to the bottom-left.
+        # A single 90-degree clockwise turn swaps width/height
+        # and moves the original top-left pixel to the top-right.
         assert result.size == (2, 3), kind
-        assert result.getpixel((0, 2)) == (255, 0, 0), kind
+        assert result.getpixel((1, 0)) == (255, 0, 0), kind
 
 
 def test_visa_is_not_rotated():
@@ -72,7 +73,7 @@ def test_visa_is_not_rotated():
     assert result.getpixel((0, 0)) == (255, 0, 0)
 
 
-def test_review_stamp_copy_also_rotates_left():
+def test_review_stamp_copy_also_rotates_clockwise():
     from rename_workflow import _review_output_image
     image = Image.new("RGB", (3, 2), "white")
     image.putpixel((0, 0), (255, 0, 0))
@@ -83,4 +84,4 @@ def test_review_stamp_copy_also_rotates_left():
         image.save(source)
         result = _review_output_image(source, "entry_seal", image)
     assert result.size == (2, 3)
-    assert result.getpixel((0, 2)) == (255, 0, 0)
+    assert result.getpixel((1, 0)) == (255, 0, 0)
