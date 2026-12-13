@@ -42,3 +42,15 @@ def test_extract_passport_number_with_hash_label():
 def test_extract_passport_number_with_document_no_label():
     from document_sorter import _passport_number_from_text
     assert _passport_number_from_text("DOCUMENT NO: AJ231308") == "AJ231308"
+
+
+
+def test_extract_sample_passport_number_from_mrz():
+    from document_sorter import _passport_number_from_text
+    mrz = "P<UTOERIKSSON<<ANNA<MARIA<<<<<<<<<<<<<<<<<<<\nAJ231308<7UTO7408122F1204159<<<<<<<<<<<<<<04"
+    assert _passport_number_from_text(mrz) == "AJ231308"
+
+
+def test_extract_labelled_passport_number_with_trailing_period():
+    from document_sorter import _passport_number_from_text
+    assert _passport_number_from_text("PASSPORT NO. AJ231308") == "AJ231308"
