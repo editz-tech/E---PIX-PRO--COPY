@@ -131,7 +131,11 @@ def run_badge_rename(files, output_dir, spreadsheet_rows, progress=None, output_
             elif kind in row["docs"]:
                 review.append((source, oriented, f"Duplicate {kind} for passport {passport_key}; not overwritten."))
             else:
-                saved_image = _required_output_rotation(oriented, kind)
+                # Apply the exact source-image rotation demonstrated by the user.
+                # OCR's best-orientation copy is used only for recognition; it is
+                # not rotated a second time during export.
+                source_image = _load_image(source)
+                saved_image = _required_output_rotation(source_image, kind)
                 filename = f"{row['badge']}_{OUTPUT_SUFFIX[kind]}.jpg"
                 destination = output / filename
                 if destination.exists():
