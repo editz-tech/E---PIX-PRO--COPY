@@ -114,9 +114,9 @@ def run_badge_rename(files, output_dir, spreadsheet_rows, progress=None, output_
             oriented, passport, kind, ocr_text = _analyse(source, executable)
             passport_key = _normal_passport(passport or "")
             if not passport_key or passport_key not in passport_to_row:
-                review.append((source, oriented, f"Passport number could not be confidently matched (OCR: {passport or 'not found'})."))
+                review.append((source, oriented, f"Passport number could not be confidently matched (OCR: {passport or 'not found'}). OCR text: {' '.join(ocr_text.split())[:1200]}"))
             elif kind not in ("passport_front", "passport_back", "visa", "entry_seal"):
-                review.append((source, oriented, f"Document type could not be confidently identified (passport {passport_key})."))
+                review.append((source, oriented, f"Document type could not be confidently identified (passport {passport_key}). OCR text: {' '.join(ocr_text.split())[:1200]}"))
             else:
                 row = passport_to_row[passport_key]
                 if kind in row["docs"]:
