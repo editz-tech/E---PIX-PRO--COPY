@@ -52,6 +52,12 @@ def _required_output_rotation(image, kind):
         return image.copy()
     raise ValueError(f"Unknown document type for output rotation: {kind!r}")
 
+def _review_output_image(source, kind, ocr_oriented):
+    """Review copies must obey the same fixed rotation as successful outputs."""
+    if kind in ("passport_front", "passport_back", "entry_seal", "visa"):
+        return _required_output_rotation(_load_image(source), kind)
+    return ocr_oriented.copy()
+
 
 def run_badge_rename(files, output_dir, spreadsheet_rows, progress=None, output_callback=None):
     from document_sorter import _analyse, _tesseract_executable
@@ -125,18 +131,18 @@ def run_badge_rename(files, output_dir, spreadsheet_rows, progress=None, output_
                     row = passport_to_row[open_stamp_passport]
                     passport_key = open_stamp_passport
                 else:
-                    review.append((source, oriented, "Stamp page found outside an unambiguous Passport Front-to-Visa sequence."))
+                    review.append((source, _review_output_image(source, kind, oriented), "Stamp page found outside an unambiguous Passport Front-to-Visa sequence."))
                     if progress:
                         progress(index, max(1, total), source.name)
                     continue
 
             if not row:
                 reason = f"Passport number could not be matched to the spreadsheet. OCR read: {found_passport or 'not found'}."
-                review.append((source, oriented, reason + " OCR text: " + " ".join(ocr_text.split())[:900]))
+                review.append((source, _review_output_image(source, kind, oriented), reason + " OCR text: " + " ".join(ocr_text.split())[:900]))
             elif kind not in DOC_KINDS:
-                review.append((source, oriented, f"Document type not confidently identified for passport {passport_key}. OCR: " + " ".join(ocr_text.split())[:900]))
+                review.append((source, _review_output_image(source, kind, oriented), f"Document type not confidently identified for passport {passport_key}. OCR: " + " ".join(ocr_text.split())[:900]))
             elif kind in row["docs"]:
-                review.append((source, oriented, f"Duplicate {kind} for passport {passport_key}; not overwritten."))
+                review.append((source, _review_output_image(source, kind, oriented), f"Duplicate {kind} for passport {passport_key}; not overwritten."))
             else:
                 # Apply the exact source-image rotation demonstrated by the user.
                 # OCR's best-orientation copy is used only for recognition; it is
