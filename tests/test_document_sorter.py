@@ -15,3 +15,19 @@ def test_unknown_document_is_not_guessed():
 def test_visa_classification():
     image = Image.new("RGB", (120, 160), "white")
     assert _label_document("UNITED ARAB EMIRATES VISA ENTRY PERMIT", image) == "visa"
+
+
+
+def test_extract_labelled_passport_number():
+    from document_sorter import _passport_number_from_text
+    assert _passport_number_from_text("PASSPORT NO: S2185989") == "S2185989"
+
+
+def test_extract_passport_number_on_following_line():
+    from document_sorter import _passport_number_from_text
+    assert _passport_number_from_text("Passport Number\\nV0456247") == "V0456247"
+
+
+def test_unlabelled_random_number_is_not_a_passport_match():
+    from document_sorter import _passport_number_from_text
+    assert _passport_number_from_text("INVOICE TOTAL 12345678") is None
