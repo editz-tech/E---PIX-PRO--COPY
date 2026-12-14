@@ -209,3 +209,82 @@ def run_badge_rename(files, output_dir, spreadsheet_rows, progress=None, output_
         "review_count": len(review), "errors": errors,
         "review_folder": str(review_dir) if review or errors else "",
     }
+
+
+
+def run_rotation_only(files, output_dir, progress=None, output_callback=None):
+    """Copy selected images to output; rotate only positions 1–3 90° left.
+
+    Upload order is authoritative:
+      1. Passport Front — rotate left once.
+      2. Stamp — rotate left once.
+      3. Passport Back — rotate left once.
+      4. Every remaining image — copy unchanged.
+
+    Spreadsheet cells, OCR, passport numbers, document classification and
+    filename renaming are intentionally not consulted.
+    """
+    import shutil
+    from PIL import Image, ImageOps
+
+    if not str(output_dir or "").strip():
+        raise ValueError("Choose an Output Folder on the main dashboard.")
+    output = Path(output_dir).expanduser().resolve()
+    output.mkdir(parents=True, exist_ok=True)
+
+    supported = {".jpg", ".jpeg", ".png", ".bmp", ".webp", ".tif", ".tiff"}
+    paths = [Path(p).expanduser().resolve() for p in files]
+    if not paths:
+        raise ValueError("Choose one or more images on the main dashboard first.")
+    invalid = [p.name for p in paths if p.suffix.lower() not in supported]
+    if invalid:
+        raise ValueError("Unsupported image file(s): " + ", ".join(invalid[:10]))
+
+    saved = []
+    errors = []
+    total = len(paths)
+    for index, source in enumerate(paths):
+        if not source.is_file():
+            errors.append(f"{source.name}: source file not found.")
+        else:
+            destination = output / source.name
+            if destination.resolve() == source:
+                errors.append(f"{source.name}: output folder is the same as the source folder.")
+            elif destination.exists():
+                errors.append(f"{source.name}: output already exists; not overwritten.")
+            else:
+                try:
+                    if index < 3:
+                        # Normalize any EXIF orientation first, then apply one
+                        # true 90-degree counter-clockwise (left) rotation.
+                        with Image.open(source) as opened:
+                            image = ImageOps.exif_transpose(opened)
+                            image.load()
+                            rotated = image.rotate(90, expand=True)
+                            fmt = (opened.format or source.suffix.lstrip(".")).upper()
+                            if fmt == "JPG":
+                                fmt = "JPEG"
+                            if fmt == "JPEG":
+                                rotated = rotated.convert("RGB")
+                                rotated.save(destination, format=fmt, quality=95, optimize=True)
+                            elif fmt == "PNG":
+                                rotated.save(destination, format=fmt, optimize=True)
+                            elif fmt == "WEBP":
+                                rotated.save(destination, format=fmt, quality=95, method=4)
+                            elif fmt == "TIFF":
+                                rotated.save(destination, format=fmt, compression="tiff_lzw")
+                            else:
+                                rotated.save(destination, format=fmt)
+                    else:
+                        # All images after the first three are byte-for-byte copies.
+                        shutil.copy2(source, destination)
+                    saved.append(destination.name)
+                    if output_callback:
+                        output_callback(destination.name, str(destination))
+                except Exception as exc:
+                    errors.append(f"{source.name}: {type(exc).__name__}: {exc}")
+
+        if progress:
+            progress(index + 1, total, source.name)
+
+    return {"saved": saved, "errors": errors, "total": total}
