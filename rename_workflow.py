@@ -212,37 +212,32 @@ def run_badge_rename(files, output_dir, spreadsheet_rows, progress=None, output_
 
 
 
+
 def run_rotation_only(files, output_dir, progress=None, output_callback=None):
-    """Copy selected images to output; rotate only positions 1–3 90° left.
+    """Classify images by content; rotate only passport front, stamp and back.
 
-    Upload order is authoritative:
-      1. Passport Front — rotate left once.
-      2. Stamp — rotate left once.
-      3. Passport Back — rotate left once.
-      4. Every remaining image — copy unchanged.
-
-    Spreadsheet cells, OCR, passport numbers, document classification and
-    filename renaming are intentionally not consulted.
+    File selection position is never used. Photos, visas and uncertain images
+    are copied unchanged, even when selected before any passport pages.
     """
     import shutil
-    from PIL import Image, ImageOps
+    from document_sorter import _analyse, _tesseract_executable
 
     if not str(output_dir or "").strip():
         raise ValueError("Choose an Output Folder on the main dashboard.")
     output = Path(output_dir).expanduser().resolve()
     output.mkdir(parents=True, exist_ok=True)
 
-    supported = {".jpg", ".jpeg", ".png", ".bmp", ".webp", ".tif", ".tiff"}
     paths = [Path(p).expanduser().resolve() for p in files]
     if not paths:
         raise ValueError("Choose one or more images on the main dashboard first.")
-    invalid = [p.name for p in paths if p.suffix.lower() not in supported]
+    invalid = [p.name for p in paths if p.suffix.lower() not in IMAGE_EXTENSIONS]
     if invalid:
         raise ValueError("Unsupported image file(s): " + ", ".join(invalid[:10]))
 
-    saved = []
-    errors = []
-    total = len(paths)
+    executable = _tesseract_executable()
+    rotate_kinds = {"passport_front", "entry_seal", "passport_back"}
+    saved, errors, total = [], [], len(paths)
+
     for index, source in enumerate(paths):
         if not source.is_file():
             errors.append(f"{source.name}: source file not found.")
@@ -254,19 +249,19 @@ def run_rotation_only(files, output_dir, progress=None, output_callback=None):
                 errors.append(f"{source.name}: output already exists; not overwritten.")
             else:
                 try:
-                    if index < 3:
-                        # Normalize any EXIF orientation first, then apply one
-                        # true 90-degree counter-clockwise (left) rotation.
+                    # OCR classification only; no spreadsheet or passport grouping.
+                    _oriented, _passport_number, kind, _ocr_text = _analyse(source, executable)
+                    if kind in rotate_kinds:
                         with Image.open(source) as opened:
                             image = ImageOps.exif_transpose(opened)
                             image.load()
+                            # PIL rotate(+90) means 90 degrees counter-clockwise (left).
                             rotated = image.rotate(90, expand=True)
                             fmt = (opened.format or source.suffix.lstrip(".")).upper()
                             if fmt == "JPG":
                                 fmt = "JPEG"
                             if fmt == "JPEG":
-                                rotated = rotated.convert("RGB")
-                                rotated.save(destination, format=fmt, quality=95, optimize=True)
+                                rotated.convert("RGB").save(destination, format=fmt, quality=95, optimize=True)
                             elif fmt == "PNG":
                                 rotated.save(destination, format=fmt, optimize=True)
                             elif fmt == "WEBP":
@@ -276,8 +271,9 @@ def run_rotation_only(files, output_dir, progress=None, output_callback=None):
                             else:
                                 rotated.save(destination, format=fmt)
                     else:
-                        # All images after the first three are byte-for-byte copies.
+                        # Includes person photographs, visas and uncertain pages.
                         shutil.copy2(source, destination)
+
                     saved.append(destination.name)
                     if output_callback:
                         output_callback(destination.name, str(destination))
