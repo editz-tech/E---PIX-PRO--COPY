@@ -8,7 +8,7 @@ from shadow_matte import build_subject_alpha
 import numpy as np
 import onnxruntime as ort
 from PIL import Image, ImageOps, ImageFilter, ImageChops, ImageEnhance
-from rename_workflow import run_badge_rename
+from rename_workflow import run_rotation_only
 from PySide6.QtCore import QObject, Signal, QThread, QTimer, Qt, QUrl, QSettings, QPoint
 from PySide6.QtGui import QKeyEvent, QPixmap, QDesktopServices, QIcon, QFont, QColor, QPainter, QPen
 from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QGridLayout, QPushButton, QLabel, QFileDialog, QLineEdit, QProgressBar, QCheckBox, QTextEdit, QGroupBox, QMessageBox, QFrame, QSizePolicy, QDialog, QSlider, QScrollArea, QToolButton, QMenu, QTabWidget, QComboBox, QColorDialog, QInputDialog, QTableWidget, QTableWidgetItem, QHeaderView, QStyledItemDelegate, QListWidget, QListWidgetItem)
@@ -876,16 +876,15 @@ class BadgeRenameWorker(QObject):
     done = Signal(dict)
     failed = Signal(str)
 
-    def __init__(self, files, output_dir, rows):
+    def __init__(self, files, output_dir):
         super().__init__()
         self.files = list(files)
         self.output_dir = str(output_dir)
-        self.rows = list(rows)
 
     def run(self):
         try:
-            result = run_badge_rename(
-                self.files, self.output_dir, self.rows,
+            result = run_rotation_only(
+                self.files, self.output_dir,
                 progress=lambda current, total, name: self.progress.emit(current, total, name),
                 output_callback=lambda name, path: self.output.emit(name, path)
             )
@@ -2001,32 +2000,23 @@ class MainWindow(QMainWindow):
             print(details)
 
     def _start_badge_rename(self, table, dialog):
-        """Start document OCR/rotation/renaming on a worker thread, only on START."""
+        """Run the simple upload-order rotation workflow only after START."""
         if self.rename_thread is not None and self.rename_thread.isRunning():
-            QMessageBox.information(dialog, "RENAME in progress", "The current RENAME batch is still running.")
+            QMessageBox.information(dialog, "RENAME in progress", "The current rotation batch is still running.")
             return
         if not self.files:
-            QMessageBox.warning(dialog, "No uploaded files", "Choose the document/photo files on the main dashboard first.")
+            QMessageBox.warning(dialog, "No uploaded images", "Choose images or a folder on the main dashboard first.")
             return
         output_dir = self.output.text().strip()
         if not output_dir:
             QMessageBox.warning(dialog, "Output Folder required", "Choose an Output Folder on the main dashboard first.")
             return
-        rows = []
-        for row in range(table.rowCount()):
-            values = []
-            for col in (1, 2, 3):
-                item = table.item(row, col)
-                values.append(item.text().strip() if item else "")
-            if any(values):
-                rows.append(tuple(values))
-        if not rows:
-            QMessageBox.warning(dialog, "Spreadsheet is empty", "Enter at least one complete row before clicking START.")
-            return
 
-        self.log.append("Starting new RENAME batch…")
-        self.log.append("RENAME started — identifying documents and matching photo filenames…")
-        self.status.setText("RENAME is processing in the background…")
+        # The spreadsheet remains visible for the user's convenience, but
+        # none of its cells are read or used by this simplified workflow.
+        self.log.append("RENAME rotation started — spreadsheet entries ignored.")
+        self.log.append("Upload order: 1 Passport Front (left), 2 Stamp (left), 3 Passport Back (left), remaining images unchanged.")
+        self.status.setText("RENAME rotation is processing in the background…")
         self.progress.setValue(0)
         self.progress_percent.setText("0%")
         self.processing_started = time.perf_counter()
@@ -2040,7 +2030,7 @@ class MainWindow(QMainWindow):
             start_button.setText("PROCESSING…")
 
         self.rename_thread = QThread(self)
-        self.rename_worker = BadgeRenameWorker(self.files, output_dir, rows)
+        self.rename_worker = BadgeRenameWorker(self.files, output_dir)
         self.rename_worker.moveToThread(self.rename_thread)
         self.rename_thread.started.connect(self.rename_worker.run)
         self.rename_worker.progress.connect(self.on_badge_rename_progress)
@@ -2075,23 +2065,18 @@ class MainWindow(QMainWindow):
         if start_button:
             start_button.setEnabled(True)
             start_button.setText("START")
+        saved = result.get("saved", [])
+        errors = result.get("errors", [])
         self.progress.setValue(100)
         self.progress_percent.setText("100%")
-        self.status.setText(f"RENAME completed • {len(result.get('saved', []))} outputs saved")
-        self.batch_label.setText(f"RENAME: {len(result.get('saved', []))} outputs • {result.get('review_count', 0)} for review")
-        summary = [f"People in spreadsheet: {result['people']}",
-                   f"Documents saved: {len(result['saved'])}"]
-        if result["missing"]:
-            summary.append("\nMISSING REQUIRED DOCUMENTS:")
-            summary.extend(result["missing"])
-        if result["review_count"]:
-            summary.append(f"\nManual review required: {result['review_count']} file(s)")
-        if result["errors"]:
-            summary.append("\nPROCESSING ERRORS:")
-            summary.extend(result["errors"])
-        if result["review_folder"]:
-            summary.append(f"\nReview files: {result['review_folder']}")
-        QMessageBox.information(dialog, "RENAME completed", "\n".join(summary))
+        self.status.setText(f"RENAME rotation completed • {len(saved)} outputs saved")
+        self.batch_label.setText(f"RENAME: {len(saved)} rotated/copied outputs")
+        summary = [f"Images processed: {result.get('total', len(saved) + len(errors))}",
+                   f"Outputs saved: {len(saved)}"]
+        if errors:
+            summary.append("\\nFILES NOT SAVED:")
+            summary.extend(errors)
+        QMessageBox.information(dialog or self, "RENAME rotation completed", "\\n".join(summary))
 
     def on_badge_rename_failed(self, message):
         dialog = self.rename_dialog
@@ -2200,7 +2185,7 @@ class MainWindow(QMainWindow):
     def choose_folder(self):
         d = QFileDialog.getExistingDirectory(self, "Choose photo folder")
         if d:
-            self.set_files([p for p in Path(d).iterdir() if p.is_file()])
+            self.set_files(sorted((p for p in Path(d).iterdir() if p.is_file() and p.suffix.lower() in {".jpg", ".jpeg", ".png", ".bmp", ".webp", ".tif", ".tiff"}), key=lambda p: p.name.casefold()))
 
     def choose_output(self):
         d = QFileDialog.getExistingDirectory(self, "Choose output folder", self.output.text())
