@@ -1350,7 +1350,7 @@ class MainWindow(QMainWindow):
         self.preview_source_path = None
         self.preview.clear()
         self.preview.setPixmap(QPixmap())
-        self.preview.setText("Choose photos to preview\\n\\n35 × 45 mm ID format")
+        self.preview.setText("Choose photos to preview\n\n35 × 45 mm ID format")
         self.preview.repaint()
 
         self.log.clear()
@@ -1526,7 +1526,7 @@ class MainWindow(QMainWindow):
             # the full command name available on hover.
             button.setText(symbol or "•")
             button.setToolButtonStyle(Qt.ToolButtonTextOnly)
-            button.setToolTip(label.replace("\\n", " ").replace("\n", " "))
+            button.setToolTip(label.replace("\n", " ").replace("\n", " "))
             button.setMinimumSize(38, 48)
             button.setMaximumWidth(48)
             button.setCursor(Qt.PointingHandCursor)
@@ -1994,7 +1994,7 @@ class MainWindow(QMainWindow):
             self.log.append(f"RENAME startup error: {type(exc).__name__}: {exc}")
             QMessageBox.critical(
                 dialog, "RENAME could not start",
-                f"{type(exc).__name__}: {exc}\\n\\n"
+                f"{type(exc).__name__}: {exc}\n\n"
                 "No files were processed. Please check the selected files and Output Folder."
             )
             print(details)
@@ -2074,9 +2074,9 @@ class MainWindow(QMainWindow):
         summary = [f"Images processed: {result.get('total', len(saved) + len(errors))}",
                    f"Outputs saved: {len(saved)}"]
         if errors:
-            summary.append("\\nFILES NOT SAVED:")
+            summary.append("\nFILES NOT SAVED:")
             summary.extend(errors)
-        QMessageBox.information(dialog or self, "RENAME rotation completed", "\\n".join(summary))
+        QMessageBox.information(dialog or self, "RENAME rotation completed", "\n".join(summary))
 
     def on_badge_rename_failed(self, message):
         dialog = self.rename_dialog
