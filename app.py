@@ -2000,7 +2000,7 @@ class MainWindow(QMainWindow):
             print(details)
 
     def _start_badge_rename(self, table, dialog):
-        """Run the simple upload-order rotation workflow only after START."""
+        """Run passport-page-only orientation correction after START."""
         if self.rename_thread is not None and self.rename_thread.isRunning():
             QMessageBox.information(dialog, "RENAME in progress", "The current rotation batch is still running.")
             return
@@ -2015,7 +2015,7 @@ class MainWindow(QMainWindow):
         # The spreadsheet remains visible for the user's convenience, but
         # none of its cells are read or used by this simplified workflow.
         self.log.append("RENAME rotation started — spreadsheet entries ignored.")
-        self.log.append("Upload order: 1 Passport Front (left), 2 Stamp (left), 3 Passport Back (left), remaining images unchanged.")
+        self.log.append("Detecting passport booklet pages individually; only sideways/upside-down passport pages will be corrected. Other images and already-upright pages stay unchanged.")
         self.status.setText("RENAME rotation is processing in the background…")
         self.progress.setValue(0)
         self.progress_percent.setText("0%")
