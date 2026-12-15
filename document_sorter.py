@@ -147,13 +147,25 @@ def _label_document(text, image=None):
     if back_signals >= 2 or ("FILE NO" in upper and "ADDRESS" in upper):
         return "passport_back"
 
-    if any(term in upper for term in ("E-VISA", "ENTRY PERMIT", "PASSPORT NO", "PASSPORT NUMBER", "VISA")):
+    # Passport booklet visa pages have page headings unlike separate e-visas.
+    booklet_page_terms = ("VISAS", "OBSERVATIONS", "ENDORSEMENTS", "IMMIGRATION")
+    if "VISA" in upper and any(term in upper for term in booklet_page_terms):
+        return "passport_page"
+
+    # Standalone visa / entry-permit documents are deliberately not rotated.
+    if any(term in upper for term in (
+        "E-VISA", "E VISA", "ELECTRONIC VISA", "ENTRY PERMIT",
+        "RESIDENCE PERMIT", "EMPLOYMENT VISA", "ENTRY VISA",
+    )):
+        return "visa"
+    if "VISA" in upper:
         return "visa"
 
     return None
 
 
-def _analyse(path, executable, expected_passports=()):
+def _analyse_with_orientation(path, executable, expected_passports=()):
+    """Return the OCR-best readable orientation and correction angle."""
     with Image.open(path) as opened:
         original = ImageOps.exif_transpose(opened).convert("RGB")
     best = None
@@ -169,9 +181,18 @@ def _analyse(path, executable, expected_passports=()):
             score += 1000
         if _mrz_passport_number(text):
             score += 1500
+        score -= {0: 0, 90: 1, 270: 1, 180: 2}[angle]
         if best is None or score > best[0]:
             best = (score, candidate.copy(), passport, kind, text, angle)
     _, oriented, passport, kind, text, angle = best
     if passport and not PASSPORT_RE.fullmatch(passport):
         passport = None
+    return oriented, passport, kind, text, angle
+
+
+def _analyse(path, executable, expected_passports=()):
+    """Backward-compatible four-value OCR analysis result."""
+    oriented, passport, kind, text, _angle = _analyse_with_orientation(
+        path, executable, expected_passports
+    )
     return oriented, passport, kind, text
