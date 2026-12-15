@@ -4,87 +4,72 @@ import document_sorter
 from rename_workflow import run_rotation_only
 
 
-def _make_image(path, color):
+def _make_image(path):
     image = Image.new("RGB", (3, 2), "white")
-    image.putpixel((0, 0), color)
+    image.putpixel((0, 0), (0, 0, 0))
     image.save(path, format="PNG")
 
 
-def test_photo_first_is_not_rotated_and_document_types_are_rotated(tmp_path, monkeypatch):
-    # Deliberately put the photo first. The classifier, not upload position,
-    # determines which files rotate.
-    kinds = {
-        "person_photo.png": "photo",
-        "passport_front.png": "passport_front",
-        "entry_stamp.png": "entry_seal",
-        "passport_back.png": "passport_back",
-        "visa.png": "visa",
-        "unknown.png": None,
+def _mock_analysis(monkeypatch, cases):
+    monkeypatch.setattr(document_sorter, "_tesseract_executable", lambda: "fake-tesseract")
+    def analyse(path, executable):
+        angle, kind = cases[path.name]
+        with Image.open(path) as source:
+            oriented = source.copy().rotate(angle, expand=True) if angle else source.copy()
+        return oriented, None, kind, "", angle
+    monkeypatch.setattr(document_sorter, "_analyse_with_orientation", analyse)
+
+
+def test_only_misoriented_passport_pages_are_corrected(tmp_path, monkeypatch):
+    cases = {
+        "sideways_front.png": (90, "passport_front"),
+        "upside_down_back.png": (180, "passport_back"),
+        "sideways_stamp.png": (270, "entry_seal"),
+        "inside_passport_visa_page.png": (90, "passport_page"),
+        "already_upright.png": (0, "passport_front"),
+        "standalone_visa.png": (90, "visa"),
+        "person_photo.png": (90, "photo"),
+        "unknown.png": (90, None),
     }
     sources = []
-    for index, name in enumerate(kinds):
+    for name in cases:
         source = tmp_path / name
-        _make_image(source, (index * 20, 0, 0))
+        _make_image(source)
         sources.append(source)
 
-    monkeypatch.setattr(document_sorter, "_tesseract_executable", lambda: "fake-tesseract")
-    monkeypatch.setattr(
-        document_sorter,
-        "_analyse",
-        lambda path, executable: (None, None, kinds[path.name], ""),
-    )
-
+    _mock_analysis(monkeypatch, cases)
     output = tmp_path / "output"
     result = run_rotation_only(sources, output)
 
     assert result["total"] == len(sources)
     assert result["saved"] == [p.name for p in sources]
-    for name in ("passport_front.png", "entry_stamp.png", "passport_back.png"):
+    for name in ("sideways_front.png", "upside_down_back.png",
+                 "sideways_stamp.png", "inside_passport_visa_page.png"):
         with Image.open(output / name) as image:
             assert image.size == (2, 3)
-    for name in ("person_photo.png", "visa.png", "unknown.png"):
+    for name in ("already_upright.png", "standalone_visa.png",
+                 "person_photo.png", "unknown.png"):
         assert (output / name).read_bytes() == (tmp_path / name).read_bytes()
 
 
-def test_all_images_are_classified_independently_of_selection_order(tmp_path, monkeypatch):
-    kinds = {
-        "visa.png": "visa",
-        "photo.png": "photo",
-        "back.png": "passport_back",
-        "front.png": "passport_front",
-    }
-    sources = []
-    for name in kinds:
-        source = tmp_path / name
-        _make_image(source, (255, 0, 0))
-        sources.append(source)
-
-    monkeypatch.setattr(document_sorter, "_tesseract_executable", lambda: "fake-tesseract")
-    monkeypatch.setattr(
-        document_sorter,
-        "_analyse",
-        lambda path, executable: (None, None, kinds[path.name], ""),
-    )
-
-    output = tmp_path / "output"
-    run_rotation_only(sources, output)
-    assert Image.open(output / "back.png").size == (2, 3)
-    assert Image.open(output / "front.png").size == (2, 3)
-    assert (output / "visa.png").read_bytes() == (tmp_path / "visa.png").read_bytes()
-    assert (output / "photo.png").read_bytes() == (tmp_path / "photo.png").read_bytes()
+def test_passport_booklet_visa_page_is_distinguished_from_standalone_visa():
+    assert document_sorter._label_document(
+        "VISA PAGE 3 OBSERVATIONS ENDORSEMENTS"
+    ) == "passport_page"
+    assert document_sorter._label_document(
+        "E-VISA ENTRY PERMIT PASSPORT NO 123456"
+    ) == "visa"
 
 
 def test_existing_output_is_not_overwritten(tmp_path, monkeypatch):
     source = tmp_path / "one.png"
-    _make_image(source, (0, 255, 0))
+    _make_image(source)
     output = tmp_path / "output"
     output.mkdir()
     existing = output / source.name
     existing.write_bytes(b"keep this")
 
-    monkeypatch.setattr(document_sorter, "_tesseract_executable", lambda: "fake-tesseract")
-    monkeypatch.setattr(document_sorter, "_analyse", lambda path, executable: (None, None, "photo", ""))
-
+    _mock_analysis(monkeypatch, {"one.png": (0, "photo")})
     result = run_rotation_only([source], output)
     assert result["saved"] == []
     assert result["errors"]
