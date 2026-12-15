@@ -127,6 +127,14 @@ def _label_document(text, image=None):
     lines = text.upper().splitlines()
     has_mrz = any(len(re.sub(r"[^A-Z0-9<]", "", line)) >= 28 and "<" in line for line in lines)
 
+    # Explicit standalone e-visas and entry permits must never be mistaken
+    # for passport booklet stamp pages.
+    if any(term in upper for term in (
+        "E-VISA", "E VISA", "ELECTRONIC VISA", "ENTRY PERMIT",
+        "RESIDENCE PERMIT", "EMPLOYMENT VISA", "ENTRY VISA",
+    )):
+        return "visa"
+
     # Stamp pages are commonly mostly blank except for an ENTRY impression.
     # Test this before visa because the page footer can also say VISA.
     stamp_terms = ("ENTRY", "ARRIVAL", "DEPARTURE", "IMMIGRATION", "ADMITTED")
@@ -153,11 +161,6 @@ def _label_document(text, image=None):
         return "passport_page"
 
     # Standalone visa / entry-permit documents are deliberately not rotated.
-    if any(term in upper for term in (
-        "E-VISA", "E VISA", "ELECTRONIC VISA", "ENTRY PERMIT",
-        "RESIDENCE PERMIT", "EMPLOYMENT VISA", "ENTRY VISA",
-    )):
-        return "visa"
     if "VISA" in upper:
         return "visa"
 
