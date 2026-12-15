@@ -43,10 +43,14 @@ def test_only_misoriented_passport_pages_are_corrected(tmp_path, monkeypatch):
 
     assert result["total"] == len(sources)
     assert result["saved"] == [p.name for p in sources]
-    for name in ("sideways_front.png", "upside_down_back.png",
-                 "sideways_stamp.png", "inside_passport_visa_page.png"):
+    for name in ("sideways_front.png", "sideways_stamp.png",
+                 "inside_passport_visa_page.png"):
         with Image.open(output / name) as image:
             assert image.size == (2, 3)
+    # A 180-degree correction changes pixels but not the canvas dimensions.
+    assert (output / "upside_down_back.png").read_bytes() != (
+        tmp_path / "upside_down_back.png"
+    ).read_bytes()
     for name in ("already_upright.png", "standalone_visa.png",
                  "person_photo.png", "unknown.png"):
         assert (output / name).read_bytes() == (tmp_path / name).read_bytes()
